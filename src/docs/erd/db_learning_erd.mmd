@@ -1,0 +1,269 @@
+erDiagram
+    %% ==================================================================
+    %% SƠ ĐỒ THỰC THỂ MỐI QUAN HỆ (ERD) - DỰ ÁN DB LEARNING
+    %% Đề tài: Xây dựng hệ thống cá nhân hóa lộ trình học tập môn Cơ sở Dữ liệu
+    %% Chuẩn hóa theo chuẩn Mermaid ERD (Hỗ trợ GitHub, Notion, Mermaid Live)
+    %% ==================================================================
+
+    %% ------------------------------------------------------------------
+    %% 1. TÀI KHOẢN & THÔNG BÁO
+    %% ------------------------------------------------------------------
+    users {
+        int id PK
+        string email UK
+        string password_hash
+        string full_name
+        string avatar_url
+        string role
+        boolean is_active
+        datetime created_at
+        datetime updated_at
+        string phone_number
+        string contact_email
+    }
+
+    notifications {
+        int id PK
+        int user_id FK
+        string title
+        string message
+        string type
+        boolean is_read
+        datetime created_at
+    }
+
+    %% ------------------------------------------------------------------
+    %% 2. NỘI DUNG HỌC TẬP
+    %% ------------------------------------------------------------------
+    topics {
+        int id PK
+        string name UK
+        string slug UK
+        string description
+        string icon
+        string color
+        int order_index
+        boolean is_active
+        datetime created_at
+    }
+
+    learning_items {
+        int id PK
+        int topic_id FK
+        string title
+        string description
+        string content_type
+        string difficulty
+        string content_url
+        json keywords
+        json tfidf_vector
+        int estimated_minutes
+        int view_count
+        boolean is_active
+        datetime created_at
+        datetime updated_at
+        string content_body
+    }
+
+    flashcards {
+        int id PK
+        int item_id FK
+        string question
+        string answer
+        string hint
+        int order_index
+        datetime created_at
+    }
+
+    quizzes {
+        int id PK
+        int item_id FK,UK
+        string title
+        string description
+        int time_limit_minutes
+        int pass_score
+        boolean shuffle_questions
+        int total_questions
+        datetime created_at
+    }
+
+    questions {
+        int id PK
+        int quiz_id FK
+        int topic_id FK
+        string content
+        json options
+        int correct_option
+        string explanation
+        string difficulty
+        int order_index
+        datetime created_at
+    }
+
+    %% ------------------------------------------------------------------
+    %% 3. THEO DÕI HỌC TẬP & ĐÁNH GIÁ
+    %% ------------------------------------------------------------------
+    learning_sessions {
+        int id PK
+        int user_id FK,UK
+        int item_id FK,UK
+        datetime started_at
+        datetime ended_at
+        int duration_seconds
+        float completion_rate
+        float interaction_score
+        string status
+    }
+
+    flashcard_logs {
+        int id PK
+        int user_id FK
+        int flashcard_id FK
+        string result
+        int response_time_ms
+        datetime answered_at
+    }
+
+    quiz_results {
+        int id PK
+        int user_id FK
+        int quiz_id FK
+        float score
+        int total_questions
+        int correct_answers
+        json answers
+        int time_spent_seconds
+        boolean is_passed
+        datetime taken_at
+    }
+
+    %% ------------------------------------------------------------------
+    %% 4. HỒ SƠ HỌC TẬP & HỆ THỐNG GỢI Ý
+    %% ------------------------------------------------------------------
+    learning_profiles {
+        int user_id PK,FK
+        json topic_scores
+        json difficulty_distribution
+        string preferred_difficulty
+        json profile_vector
+        float total_study_hours
+        int total_items_completed
+        int total_quizzes_taken
+        float avg_quiz_score
+        datetime last_updated
+        int learning_streak
+        boolean is_onboarded
+    }
+
+    recommendations {
+        int id PK
+        int user_id FK,UK
+        int item_id FK,UK
+        float score
+        string reason
+        string rec_type
+        int rank_position
+        boolean is_clicked
+        datetime generated_at
+        datetime clicked_at
+    }
+
+    learning_paths {
+        int id PK
+        int user_id FK
+        string title
+        json item_sequence
+        float progress_percent
+        boolean is_active
+        datetime created_at
+        datetime updated_at
+    }
+
+    %% ------------------------------------------------------------------
+    %% 5. KHẢO SÁT ĐẦU VÀO
+    %% ------------------------------------------------------------------
+    surveys {
+        int id PK
+        string title
+        string description
+        string status
+        boolean is_active
+        int version
+        int time_limit_minutes
+        datetime created_at
+        datetime updated_at
+    }
+
+    survey_questions {
+        int id PK
+        int survey_id FK
+        string content
+        string question_type
+        string category
+        int topic_id FK
+        string difficulty
+        float weight
+        boolean is_required
+        int order_index
+        string status
+        datetime created_at
+        datetime updated_at
+    }
+
+    survey_options {
+        int id PK
+        int question_id FK
+        string content
+        string value
+        boolean is_correct
+        float score
+        int order_index
+    }
+
+    survey_attempts {
+        int id PK
+        int survey_id FK
+        int user_id FK
+        datetime started_at
+        datetime completed_at
+        string status
+        float total_score
+        json analysis_result
+    }
+
+    survey_answers {
+        int id PK
+        int attempt_id FK
+        int question_id FK
+        int option_id FK
+        string text_value
+        float score
+    }
+
+    %% ==================================================================
+    %% CÁC QUAN HỆ & LỰC LƯỢNG (RELATIONSHIPS & CARDINALITY)
+    %% ==================================================================
+    users ||--o{ notifications : "nhận thông báo (user_id)"
+    users ||--|| learning_profiles : "hồ sơ cá nhân (1-1) (user_id)"
+    users ||--o{ learning_paths : "sở hữu lộ trình (user_id)"
+    users ||--o{ learning_sessions : "phiên học (user_id)"
+    users ||--o{ quiz_results : "lịch sử thi quiz (user_id)"
+    users ||--o{ flashcard_logs : "lịch sử lật thẻ (user_id)"
+    users ||--o{ recommendations : "gợi ý bài học (user_id)"
+    users ||--o{ survey_attempts : "lượt làm khảo sát (user_id)"
+    topics ||--o{ learning_items : "thuộc chủ đề (topic_id)"
+    topics ||--o{ questions : "kiến thức chủ đề (topic_id)"
+    topics |o--o{ survey_questions : "đo lường chủ đề (topic_id)"
+    learning_items ||--o{ flashcards : "bộ thẻ ghi nhớ (item_id)"
+    learning_items ||--o| quizzes : "bài trắc nghiệm (1-1) (item_id)"
+    learning_items ||--o{ learning_sessions : "học trong phiên (item_id)"
+    learning_items ||--o{ recommendations : "bài học được gợi ý (item_id)"
+    quizzes ||--o{ questions : "câu hỏi trắc nghiệm (quiz_id)"
+    quizzes ||--o{ quiz_results : "kết quả làm bài (quiz_id)"
+    flashcards ||--o{ flashcard_logs : "nhật ký tương tác thẻ (flashcard_id)"
+    surveys ||--o{ survey_questions : "bộ câu hỏi khảo sát (survey_id)"
+    surveys ||--o{ survey_attempts : "các lượt khảo sát (survey_id)"
+    survey_questions ||--o{ survey_options : "các phương án (question_id)"
+    survey_questions ||--o{ survey_answers : "câu hỏi được trả lời (question_id)"
+    survey_attempts ||--o{ survey_answers : "danh sách câu trả lời (attempt_id)"
+    survey_options |o--o{ survey_answers : "phương án được chọn (option_id)"

@@ -1,0 +1,293 @@
+@startuml db_learning_erd
+' ======================================================================
+' SƠ ĐỒ THỰC THỂ MỐI QUAN HỆ (ERD) - DỰ ÁN DB LEARNING
+' Đề tài: Xây dựng hệ thống cá nhân hóa lộ trình học tập môn Cơ sở Dữ liệu
+' Chuẩn hóa dựa trên database/db_learning.sql & backend/app/models/models.py
+' ======================================================================
+
+skinparam monochrome false
+skinparam shadowing false
+skinparam linetype ortho
+skinparam roundcorner 8
+skinparam dpi 300
+skinparam defaultFontName "Segoe UI", Helvetica, Arial, sans-serif
+skinparam defaultFontSize 11
+skinparam classFontSize 12
+skinparam classFontName "Segoe UI", Helvetica, Arial, sans-serif
+skinparam classHeaderBackgroundColor #E2E8F0
+skinparam classBorderColor #475569
+skinparam packageBorderColor #94A3B8
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageTitleFontStyle bold
+skinparam arrowColor #334155
+skinparam arrowFontSize 10
+
+!define primary_key(x) <b><color:#1D4ED8>+ x [PK]</color></b>
+!define foreign_key(x) <color:#D97706># x [FK]</color>
+!define unique_key(x) <u><color:#059669>+ x [UNI]</color></u>
+!define column(x) <color:#334155>- x</color>
+
+package "1. Tài khoản & Thông báo" as pkg_users #EFF6FF {
+  class "users" as users << (T,#DBEAFE) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <u><color:#059669>+ email : varchar(255) [UNI]</color></u>
+    <color:#334155>- password_hash : varchar(255) *</color>
+    <color:#334155>- full_name : varchar(255) *</color>
+    <color:#334155>- avatar_url : varchar(500)</color>
+    <color:#334155>- role : enum(</color>
+    <color:#334155>- is_active : tinyint(1)</color>
+    <color:#334155>- created_at : datetime</color>
+    <color:#334155>- updated_at : datetime</color>
+    <color:#334155>- phone_number : varchar(20)</color>
+    <color:#334155>- contact_email : varchar(255)</color>
+  }
+
+  class "notifications" as notifications << (T,#DBEAFE) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># user_id : int [FK]</color>
+    <color:#334155>- title : varchar(255) *</color>
+    <color:#334155>- message : text *</color>
+    <color:#334155>- type : varchar(50)</color>
+    <color:#334155>- is_read : tinyint(1)</color>
+    <color:#334155>- created_at : datetime</color>
+  }
+
+}
+
+package "2. Nội dung học tập" as pkg_topics #F0FDF4 {
+  class "topics" as topics << (T,#DCFCE7) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <u><color:#059669>+ name : varchar(255) [UNI]</color></u>
+    <u><color:#059669>+ slug : varchar(255) [UNI]</color></u>
+    <color:#334155>- description : text</color>
+    <color:#334155>- icon : varchar(100)</color>
+    <color:#334155>- color : varchar(20)</color>
+    <color:#334155>- order_index : int</color>
+    <color:#334155>- is_active : tinyint(1)</color>
+    <color:#334155>- created_at : datetime</color>
+  }
+
+  class "learning_items" as learning_items << (T,#DCFCE7) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># topic_id : int [FK]</color>
+    <color:#334155>- title : varchar(500) *</color>
+    <color:#334155>- description : text</color>
+    <color:#334155>- content_type : enum( *</color>
+    <color:#334155>- difficulty : enum( *</color>
+    <color:#334155>- content_url : varchar(1000)</color>
+    <color:#334155>- keywords : json</color>
+    <color:#334155>- tfidf_vector : json</color>
+    <color:#334155>- estimated_minutes : int</color>
+    <color:#334155>- view_count : int</color>
+    <color:#334155>- is_active : tinyint(1)</color>
+    <color:#334155>- created_at : datetime</color>
+    <color:#334155>- updated_at : datetime</color>
+    <color:#334155>- content_body : longtext</color>
+  }
+
+  class "flashcards" as flashcards << (T,#DCFCE7) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># item_id : int [FK]</color>
+    <color:#334155>- question : text *</color>
+    <color:#334155>- answer : text *</color>
+    <color:#334155>- hint : varchar(500)</color>
+    <color:#334155>- order_index : int</color>
+    <color:#334155>- created_at : datetime</color>
+  }
+
+  class "quizzes" as quizzes << (T,#DCFCE7) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <u><color:#059669># item_id : int [FK, UNI]</color></u>
+    <color:#334155>- title : varchar(500) *</color>
+    <color:#334155>- description : text</color>
+    <color:#334155>- time_limit_minutes : int</color>
+    <color:#334155>- pass_score : int</color>
+    <color:#334155>- shuffle_questions : tinyint(1)</color>
+    <color:#334155>- total_questions : int</color>
+    <color:#334155>- created_at : datetime</color>
+  }
+
+  class "questions" as questions << (T,#DCFCE7) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># quiz_id : int [FK]</color>
+    <color:#D97706># topic_id : int [FK]</color>
+    <color:#334155>- content : text *</color>
+    <color:#334155>- options : json *</color>
+    <color:#334155>- correct_option : int *</color>
+    <color:#334155>- explanation : text</color>
+    <color:#334155>- difficulty : enum(</color>
+    <color:#334155>- order_index : int</color>
+    <color:#334155>- created_at : datetime</color>
+  }
+
+}
+
+package "3. Theo dõi học tập & Đánh giá" as pkg_learning_sessions #FEFCE8 {
+  class "learning_sessions" as learning_sessions << (T,#FEF9C3) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <u><color:#059669># user_id : int [FK, UNI]</color></u>
+    <u><color:#059669># item_id : int [FK, UNI]</color></u>
+    <color:#334155>- started_at : datetime</color>
+    <color:#334155>- ended_at : datetime</color>
+    <color:#334155>- duration_seconds : int</color>
+    <color:#334155>- completion_rate : float</color>
+    <color:#334155>- interaction_score : float</color>
+    <color:#334155>- status : enum(</color>
+  }
+
+  class "flashcard_logs" as flashcard_logs << (T,#FEF9C3) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># user_id : int [FK]</color>
+    <color:#D97706># flashcard_id : int [FK]</color>
+    <color:#334155>- result : enum( *</color>
+    <color:#334155>- response_time_ms : int</color>
+    <color:#334155>- answered_at : datetime</color>
+  }
+
+  class "quiz_results" as quiz_results << (T,#FEF9C3) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># user_id : int [FK]</color>
+    <color:#D97706># quiz_id : int [FK]</color>
+    <color:#334155>- score : float *</color>
+    <color:#334155>- total_questions : int *</color>
+    <color:#334155>- correct_answers : int *</color>
+    <color:#334155>- answers : json</color>
+    <color:#334155>- time_spent_seconds : int</color>
+    <color:#334155>- is_passed : tinyint(1)</color>
+    <color:#334155>- taken_at : datetime</color>
+  }
+
+}
+
+package "4. Hồ sơ học tập & Hệ thống gợi ý" as pkg_learning_profiles #FAF5FF {
+  class "learning_profiles" as learning_profiles << (T,#F3E8FF) >> {
+    <b><color:#1D4ED8>+ user_id : int [PK, FK]</color></b>
+    <color:#334155>- topic_scores : json</color>
+    <color:#334155>- difficulty_distribution : json</color>
+    <color:#334155>- preferred_difficulty : enum(</color>
+    <color:#334155>- profile_vector : json</color>
+    <color:#334155>- total_study_hours : float</color>
+    <color:#334155>- total_items_completed : int</color>
+    <color:#334155>- total_quizzes_taken : int</color>
+    <color:#334155>- avg_quiz_score : float</color>
+    <color:#334155>- last_updated : datetime</color>
+    <color:#334155>- learning_streak : int</color>
+    <color:#334155>- is_onboarded : tinyint(1)</color>
+  }
+
+  class "recommendations" as recommendations << (T,#F3E8FF) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <u><color:#059669># user_id : int [FK, UNI]</color></u>
+    <u><color:#059669># item_id : int [FK, UNI]</color></u>
+    <color:#334155>- score : float *</color>
+    <color:#334155>- reason : varchar(500)</color>
+    <color:#334155>- rec_type : enum(</color>
+    <color:#334155>- rank_position : int *</color>
+    <color:#334155>- is_clicked : tinyint(1)</color>
+    <color:#334155>- generated_at : datetime</color>
+    <color:#334155>- clicked_at : datetime</color>
+  }
+
+  class "learning_paths" as learning_paths << (T,#F3E8FF) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># user_id : int [FK]</color>
+    <color:#334155>- title : varchar(500)</color>
+    <color:#334155>- item_sequence : json</color>
+    <color:#334155>- progress_percent : float</color>
+    <color:#334155>- is_active : tinyint(1)</color>
+    <color:#334155>- created_at : datetime</color>
+    <color:#334155>- updated_at : datetime</color>
+  }
+
+}
+
+package "5. Khảo sát đầu vào" as pkg_surveys #FFF7ED {
+  class "surveys" as surveys << (T,#FFEDD5) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#334155>- title : varchar(255) *</color>
+    <color:#334155>- description : text</color>
+    <color:#334155>- status : enum(</color>
+    <color:#334155>- is_active : tinyint(1)</color>
+    <color:#334155>- version : int</color>
+    <color:#334155>- time_limit_minutes : int</color>
+    <color:#334155>- created_at : datetime</color>
+    <color:#334155>- updated_at : datetime</color>
+  }
+
+  class "survey_questions" as survey_questions << (T,#FFEDD5) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># survey_id : int [FK]</color>
+    <color:#334155>- content : text *</color>
+    <color:#334155>- question_type : enum( *</color>
+    <color:#334155>- category : enum( *</color>
+    <color:#D97706># topic_id : int [FK]</color>
+    <color:#334155>- difficulty : enum(</color>
+    <color:#334155>- weight : float</color>
+    <color:#334155>- is_required : tinyint(1)</color>
+    <color:#334155>- order_index : int</color>
+    <color:#334155>- status : enum(</color>
+    <color:#334155>- created_at : datetime</color>
+    <color:#334155>- updated_at : datetime</color>
+  }
+
+  class "survey_options" as survey_options << (T,#FFEDD5) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># question_id : int [FK]</color>
+    <color:#334155>- content : varchar(500) *</color>
+    <color:#334155>- value : varchar(255)</color>
+    <color:#334155>- is_correct : tinyint(1)</color>
+    <color:#334155>- score : float</color>
+    <color:#334155>- order_index : int</color>
+  }
+
+  class "survey_attempts" as survey_attempts << (T,#FFEDD5) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># survey_id : int [FK]</color>
+    <color:#D97706># user_id : int [FK]</color>
+    <color:#334155>- started_at : datetime</color>
+    <color:#334155>- completed_at : datetime</color>
+    <color:#334155>- status : enum(</color>
+    <color:#334155>- total_score : float</color>
+    <color:#334155>- analysis_result : json</color>
+  }
+
+  class "survey_answers" as survey_answers << (T,#FFEDD5) >> {
+    <b><color:#1D4ED8>+ id : int [PK]</color></b>
+    <color:#D97706># attempt_id : int [FK]</color>
+    <color:#D97706># question_id : int [FK]</color>
+    <color:#D97706># option_id : int [FK]</color>
+    <color:#334155>- text_value : text</color>
+    <color:#334155>- score : float</color>
+  }
+
+}
+
+' ======================================================================
+' CÁC QUAN HỆ KHÓA NGOẠI (FOREIGN KEY RELATIONSHIPS & CARDINALITY)
+' ======================================================================
+users ||--o{ notifications : "nhận thông báo [user_id]"
+users ||--|| learning_profiles : "hồ sơ cá nhân (1-1) [user_id]"
+users ||--o{ learning_paths : "sở hữu lộ trình [user_id]"
+users ||--o{ learning_sessions : "phiên học [user_id]"
+users ||--o{ quiz_results : "lịch sử thi quiz [user_id]"
+users ||--o{ flashcard_logs : "lịch sử lật thẻ [user_id]"
+users ||--o{ recommendations : "gợi ý bài học [user_id]"
+users ||--o{ survey_attempts : "lượt làm khảo sát [user_id]"
+topics ||--o{ learning_items : "thuộc chủ đề [topic_id]"
+topics ||--o{ questions : "kiến thức chủ đề [topic_id]"
+topics |o--o{ survey_questions : "đo lường chủ đề [topic_id]"
+learning_items ||--o{ flashcards : "bộ thẻ ghi nhớ [item_id]"
+learning_items ||--o| quizzes : "bài trắc nghiệm (1-1) [item_id]"
+learning_items ||--o{ learning_sessions : "học trong phiên [item_id]"
+learning_items ||--o{ recommendations : "bài học được gợi ý [item_id]"
+quizzes ||--o{ questions : "câu hỏi trắc nghiệm [quiz_id]"
+quizzes ||--o{ quiz_results : "kết quả làm bài [quiz_id]"
+flashcards ||--o{ flashcard_logs : "nhật ký tương tác thẻ [flashcard_id]"
+surveys ||--o{ survey_questions : "bộ câu hỏi khảo sát [survey_id]"
+surveys ||--o{ survey_attempts : "các lượt khảo sát [survey_id]"
+survey_questions ||--o{ survey_options : "các phương án [question_id]"
+survey_questions ||--o{ survey_answers : "câu hỏi được trả lời [question_id]"
+survey_attempts ||--o{ survey_answers : "danh sách câu trả lời [attempt_id]"
+survey_options |o--o{ survey_answers : "phương án được chọn [option_id]"
+
+@enduml
