@@ -6,6 +6,9 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = "mysql+pymysql://dbuser:dbpassword@localhost:3306/dblearning"
 
+    # Redis Cache & Distributed Rate Limit
+    REDIS_URL: str = "redis://redis:6379/0"
+
     # JWT
     SECRET_KEY: str = "your-secret-key-change-in-production"
     ALGORITHM: str = "HS256"

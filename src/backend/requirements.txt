@@ -21,3 +21,6 @@ scipy==1.13.1
 google-auth>=2.27.0
 requests>=2.31.0
 
+# Distributed Cache & Rate Limiting (Scaling 10k+ users)
+redis==5.0.8
+

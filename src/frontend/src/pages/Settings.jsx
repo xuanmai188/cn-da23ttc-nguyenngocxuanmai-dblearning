@@ -11,8 +11,10 @@ import {
   ArrowUpTrayIcon,
   TrashIcon,
   SparklesIcon,
-  CheckCircleIcon
+  CheckCircleIcon,
+  ExclamationTriangleIcon
 } from '@heroicons/react/24/outline';
+import { Breadcrumbs } from '../components/common/UIComponents';
 
 const PRESET_AVATARS = [
   {
@@ -70,36 +72,52 @@ export default function Settings() {
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [customUrl, setCustomUrl] = useState('');
 
+  // Password validation states
+  const [validations, setValidations] = useState({
+    length: false,
+    uppercase: false,
+    lowercase: false,
+    number: false,
+    special: false
+  });
+
   useEffect(() => {
     if (user) {
-      setFormData(prev => ({
-        ...prev,
+      setFormData({
         full_name: user.full_name || '',
         phone_number: user.phone_number || '',
-        contact_email: user.contact_email || user.email || '',
-        email: user.email || ''
-      }));
-      setPreviewUrl(null);
+        contact_email: user.contact_email || '',
+        email: user.email || '',
+        password: '',
+        confirm_password: ''
+      });
+      setPreviewUrl(user.avatar_url || null);
     }
   }, [user]);
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
-  };
+  useEffect(() => {
+    const p = formData.password;
+    if (!p) {
+      setValidations({ length: false, uppercase: false, lowercase: false, number: false, special: false });
+      return;
+    }
+    setValidations({
+      length: p.length >= 8,
+      uppercase: /[A-Z]/.test(p),
+      lowercase: /[a-z]/.test(p),
+      number: /\d/.test(p),
+      special: /[!@#$%^&*(),.?":{}|<>]/.test(p)
+    });
+  }, [formData.password]);
 
-  // Upload file avatar trực tiếp từ máy
+  const isPasswordValid = !formData.password || Object.values(validations).every(Boolean);
+
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      setMessage({ type: 'error', text: 'Kích thước ảnh đại diện tối đa là 5MB!' });
-      return;
-    }
-
     if (!file.type.startsWith('image/')) {
-      setMessage({ type: 'error', text: 'Vui lòng chọn file hình ảnh (JPG, PNG, WEBP, GIF)!' });
+      setMessage({ type: 'error', text: 'Vui lòng chọn file hình ảnh hợp lệ (JPG, PNG, WEBP)!' });
       return;
     }
 
@@ -122,14 +140,13 @@ export default function Settings() {
         type: 'error', 
         text: err.response?.data?.detail || 'Lỗi khi tải ảnh lên máy chủ.' 
       });
-      setPreviewUrl(null);
+      setPreviewUrl(user?.avatar_url || null);
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  // Chọn avatar mẫu có sẵn
   const handleSelectPreset = async (url) => {
     setUploading(true);
     setMessage(null);
@@ -149,13 +166,12 @@ export default function Settings() {
         type: 'error', 
         text: err.response?.data?.detail || 'Lỗi khi cập nhật avatar mẫu.' 
       });
-      setPreviewUrl(null);
+      setPreviewUrl(user?.avatar_url || null);
     } finally {
       setUploading(false);
     }
   };
 
-  // Lưu link URL ảnh bên ngoài
   const handleSaveUrl = async () => {
     const trimmed = customUrl.trim();
     if (!trimmed) return;
@@ -178,25 +194,24 @@ export default function Settings() {
         type: 'error', 
         text: err.response?.data?.detail || 'Lỗi khi lưu link ảnh đại diện.' 
       });
-      setPreviewUrl(null);
+      setPreviewUrl(user?.avatar_url || null);
     } finally {
       setUploading(false);
     }
   };
 
-  // Xóa ảnh đại diện (trở về chữ cái mặc định)
   const handleDeleteAvatar = async () => {
-    if (!window.confirm('Bạn có chắc muốn xóa ảnh đại diện và quay về chữ cái mặc định?')) return;
+    if (!window.confirm('Bạn có chắc chắn muốn xóa ảnh đại diện hiện tại?')) return;
 
     setUploading(true);
     setMessage(null);
 
     try {
       await authApi.deleteAvatar();
+      setPreviewUrl(null);
       if (refreshUser) {
         await refreshUser();
       }
-      setPreviewUrl(null);
       setMessage({ type: 'success', text: 'Đã xóa ảnh đại diện thành công!' });
       setShowPresets(false);
       setShowUrlInput(false);
@@ -216,11 +231,17 @@ export default function Settings() {
     setLoading(true);
     setMessage(null);
 
-    // Validation
-    if (formData.password && formData.password !== formData.confirm_password) {
-      setMessage({ type: 'error', text: 'Mật khẩu xác nhận không khớp!' });
-      setLoading(false);
-      return;
+    if (formData.password) {
+      if (!isPasswordValid) {
+        setMessage({ type: 'error', text: 'Mật khẩu mới chưa đáp ứng đủ 5 tiêu chuẩn an toàn!' });
+        setLoading(false);
+        return;
+      }
+      if (formData.password !== formData.confirm_password) {
+        setMessage({ type: 'error', text: 'Mật khẩu xác nhận không khớp!' });
+        setLoading(false);
+        return;
+      }
     }
 
     try {
@@ -234,18 +255,14 @@ export default function Settings() {
       }
 
       await authApi.updateProfile(updateData);
-      
-      setMessage({ type: 'success', text: 'Cập nhật thông tin thành công!' });
-      
-      // Clear password fields
+      setMessage({ type: 'success', text: 'Cập nhật thông tin tài khoản thành công!' });
       setFormData(prev => ({ ...prev, password: '', confirm_password: '' }));
-      
       if (refreshUser) { await refreshUser(); } 
     } catch (err) {
       console.error(err);
       setMessage({ 
         type: 'error', 
-        text: err.response?.data?.detail || 'Có lỗi xảy ra khi cập nhật.' 
+        text: err.response?.data?.detail || 'Có lỗi xảy ra khi cập nhật thông tin.' 
       });
     } finally {
       setLoading(false);
@@ -257,18 +274,43 @@ export default function Settings() {
   const currentDisplayAvatar = previewUrl || user?.avatar_url;
 
   return (
-    <div className="max-w-2xl mx-auto pt-6 pb-12">
-      <h1 className="text-3xl font-bold text-gray-900 mb-8">Cài đặt Tài khoản</h1>
-      
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
-        
+    <div className="max-w-3xl mx-auto space-y-6 pb-20 font-sans">
+      <Breadcrumbs
+        items={[
+          { label: 'Bảng điều khiển', href: '/dashboard' },
+          { label: 'Cài đặt tài khoản' },
+        ]}
+      />
+
+      <div className="card-modern p-6 sm:p-10 bg-white">
+        <div className="pb-6 mb-8 border-b border-slate-100">
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Cài đặt tài khoản</h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            Quản lý hồ sơ cá nhân, ảnh đại diện và thiết lập bảo mật
+          </p>
+        </div>
+
+        {message && (
+          <div className={`p-4 rounded-xl mb-6 text-sm flex items-start gap-2.5 ${
+            message.type === 'success' 
+              ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' 
+              : 'bg-rose-50 border border-rose-200 text-rose-800'
+          }`}>
+            {message.type === 'success' ? (
+              <CheckCircleIcon className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            ) : (
+              <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            )}
+            <span className="font-medium leading-relaxed">{message.text}</span>
+          </div>
+        )}
+
         {/* Profile Card Header with Avatar Management */}
-        <div className="mb-8 pb-6 border-b border-gray-100">
-          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6">
-            
-            {/* Avatar Circle with Camera Quick Button */}
-            <div className="relative group flex-shrink-0">
-              <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-md bg-gradient-to-br from-primary-100 to-indigo-100 flex items-center justify-center">
+        <div className="p-6 bg-[#F7FAFE] border border-[#E2EAF4] rounded-2xl mb-8">
+          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
+            {/* Avatar Circle with quick button */}
+            <div className="relative group shrink-0">
+              <div className="w-20 h-20 rounded-full overflow-hidden border-3 border-white shadow-md bg-primary-100 flex items-center justify-center">
                 {currentDisplayAvatar ? (
                   <img 
                     src={currentDisplayAvatar} 
@@ -281,32 +323,27 @@ export default function Settings() {
                     }}
                   />
                 ) : (
-                  <span className="text-primary-700 font-bold text-3xl">
-                    {(user?.full_name || '').split(' ').pop().charAt(0).toUpperCase() || 'U'}
+                  <span className="text-primary-700 font-bold text-2xl">
+                    {(user?.full_name || 'U').split(' ').pop().charAt(0).toUpperCase()}
                   </span>
                 )}
               </div>
 
-              {/* Quick Camera Click Button */}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
                 title="Tải ảnh mới từ máy tính"
-                className="absolute bottom-0 right-0 p-2 bg-primary-600 hover:bg-primary-700 text-white rounded-full shadow-lg border-2 border-white transition-transform active:scale-95 disabled:bg-gray-400"
+                className="absolute -bottom-1 -right-1 p-2 bg-primary-600 hover:bg-primary-700 text-white rounded-full shadow-md border-2 border-white transition-transform active:scale-95 disabled:bg-slate-400 cursor-pointer"
               >
-                {uploading ? (
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <CameraIcon className="w-4 h-4" />
-                )}
+                <CameraIcon className="w-3.5 h-3.5" />
               </button>
 
               <input 
                 type="file" 
                 ref={fileInputRef}
                 onChange={handleFileChange}
-                accept="image/png, image/jpeg, image/jpg, image/webp, image/gif"
+                accept="image/png, image/jpeg, image/jpg, image/webp"
                 className="hidden"
               />
             </div>
@@ -315,12 +352,12 @@ export default function Settings() {
             <div className="flex-1 text-center sm:text-left">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-xl font-bold text-gray-900">{user?.full_name}</h2>
-                  <p className="text-sm text-gray-500">{user?.email}</p>
+                  <h2 className="text-lg font-bold text-slate-900">{user?.full_name}</h2>
+                  <p className="text-xs text-slate-400 font-mono mt-0.5">{user?.email}</p>
                 </div>
                 <div>
-                  <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 border border-primary-200">
-                    {user?.role === 'admin' ? 'Quản trị viên' : 'Học viên'}
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary-50 text-primary-700 border border-primary-200">
+                    {user?.role === 'admin' ? 'Quản trị viên' : 'Sinh viên'}
                   </span>
                 </div>
               </div>
@@ -331,9 +368,9 @@ export default function Settings() {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploading}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-white shadow-sm transition-colors disabled:bg-primary-300"
+                  className="btn-primary text-xs py-1.5 px-3"
                 >
-                  <ArrowUpTrayIcon className="w-3.5 h-3.5" />
+                  <ArrowUpTrayIcon className="w-3.5 h-3.5 mr-1" />
                   {uploading ? 'Đang xử lý...' : 'Tải ảnh từ máy'}
                 </button>
 
@@ -343,11 +380,9 @@ export default function Settings() {
                     setShowPresets(!showPresets);
                     setShowUrlInput(false);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    showPresets ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
-                  }`}
+                  className={`btn-secondary text-xs py-1.5 px-3 ${showPresets ? 'border-primary-400 bg-primary-50 text-primary-700' : ''}`}
                 >
-                  <SparklesIcon className="w-3.5 h-3.5 text-amber-500" />
+                  <SparklesIcon className="w-3.5 h-3.5 text-amber-500 mr-1" />
                   {showPresets ? 'Đóng chọn mẫu' : 'Chọn avatar mẫu'}
                 </button>
 
@@ -357,23 +392,21 @@ export default function Settings() {
                     setShowUrlInput(!showUrlInput);
                     setShowPresets(false);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    showUrlInput ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
-                  }`}
+                  className={`btn-secondary text-xs py-1.5 px-3 ${showUrlInput ? 'border-primary-400 bg-primary-50 text-primary-700' : ''}`}
                 >
-                  <PhotoIcon className="w-3.5 h-3.5 text-blue-500" />
+                  <PhotoIcon className="w-3.5 h-3.5 mr-1" />
                   Dán link ảnh
                 </button>
 
-                {user?.avatar_url && (
+                {currentDisplayAvatar && (
                   <button
                     type="button"
                     onClick={handleDeleteAvatar}
                     disabled={uploading}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors"
+                    className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
+                    title="Xóa ảnh đại diện"
                   >
-                    <TrashIcon className="w-3.5 h-3.5" />
-                    Xóa ảnh
+                    <TrashIcon className="w-4 h-4" />
                   </button>
                 )}
               </div>
@@ -382,28 +415,23 @@ export default function Settings() {
 
           {/* Preset Avatars Drawer */}
           {showPresets && (
-            <div className="mt-5 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+            <div className="mt-6 pt-5 border-t border-[#E2EAF4]">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-bold text-gray-700 uppercase tracking-wider flex items-center gap-1.5">
-                  <SparklesIcon className="w-4 h-4 text-amber-500" />
-                  Bộ sưu tập Avatar sinh viên
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Bộ sưu tập avatar sinh viên
                 </span>
-                <span className="text-xs text-gray-400">Bấm chọn 1 mẫu</span>
+                <span className="text-[11px] text-slate-400">Bấm chọn 1 mẫu</span>
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
-                {PRESET_AVATARS.map((preset) => (
+                {PRESET_AVATARS.map(preset => (
                   <button
                     key={preset.id}
                     type="button"
                     onClick={() => handleSelectPreset(preset.url)}
-                    className="flex flex-col items-center p-2 rounded-xl bg-white hover:bg-primary-50 border border-gray-200 hover:border-primary-400 transition-all hover:scale-105 group shadow-sm"
+                    className="p-2 bg-white rounded-xl border border-[#E2EAF4] hover:border-primary-400 hover:shadow-xs transition-all flex flex-col items-center gap-1.5 cursor-pointer"
                   >
-                    <img 
-                      src={preset.url} 
-                      alt={preset.label}
-                      className="w-12 h-12 rounded-full object-cover"
-                    />
-                    <span className="text-[11px] text-gray-600 font-medium mt-1.5 truncate max-w-full group-hover:text-primary-700">
+                    <img src={preset.url} alt={preset.label} className="w-10 h-10 rounded-full" />
+                    <span className="text-[11px] font-semibold text-slate-600 truncate w-full text-center">
                       {preset.label}
                     </span>
                   </button>
@@ -412,165 +440,173 @@ export default function Settings() {
             </div>
           )}
 
-          {/* URL Input Box */}
+          {/* Custom URL Input Drawer */}
           {showUrlInput && (
-            <div className="mt-5 p-4 bg-slate-50 border border-slate-200 rounded-xl">
-              <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block mb-2">
-                Nhập đường dẫn (URL) ảnh từ internet
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="url"
-                  placeholder="https://example.com/anh-dai-dien.jpg"
-                  value={customUrl}
-                  onChange={(e) => setCustomUrl(e.target.value)}
-                  className="flex-1 text-sm rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500"
-                />
-                <button
-                  type="button"
-                  onClick={handleSaveUrl}
-                  disabled={!customUrl.trim() || uploading}
-                  className="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold rounded-lg shadow-sm disabled:bg-gray-300 transition-colors"
-                >
-                  Lưu ảnh
-                </button>
-              </div>
+            <div className="mt-5 pt-4 border-t border-[#E2EAF4] flex flex-col sm:flex-row gap-2">
+              <input
+                type="url"
+                placeholder="Dán liên kết ảnh trực tiếp (https://...)"
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                className="input-field text-xs flex-1"
+              />
+              <button
+                type="button"
+                onClick={handleSaveUrl}
+                disabled={!customUrl.trim() || uploading}
+                className="btn-primary text-xs py-2 px-4 shrink-0"
+              >
+                Lưu liên kết
+              </button>
             </div>
           )}
-
         </div>
-        
-        {message && (
-          <div className={`p-4 rounded-xl mb-6 font-medium flex items-center gap-2 ${message.type === 'success' ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
-            {message.type === 'success' && <CheckCircleIcon className="w-5 h-5 flex-shrink-0" />}
-            <span>{message.text}</span>
-          </div>
-        )}
 
+        {/* User Information Form */}
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Email (Readonly) */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">Tên đăng nhập</label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <EnvelopeIcon className="h-5 w-5 text-gray-400" />
-              </div>
-              <input 
-                type="text" 
-                value={formData.email}
+          <div className="space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+              Thông tin cá nhân
+            </h3>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Tên đăng nhập (Username)
+              </label>
+              <input
+                type="text"
                 disabled
-                className="pl-10 w-full rounded-xl border-gray-300 bg-gray-50 text-gray-500 shadow-sm focus:border-primary-500 focus:ring-primary-500"
+                value={formData.email}
+                className="input-field bg-slate-50 text-slate-500 cursor-not-allowed text-sm"
               />
+              <p className="text-[11px] text-slate-400 mt-1">Tên đăng nhập không thể thay đổi để đảm bảo an toàn tài khoản.</p>
             </div>
-            <p className="mt-1 text-xs text-gray-500">Tên đăng nhập không thể thay đổi để đảm bảo an toàn tài khoản.</p>
-          </div>
 
-          {/* Full Name */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">Họ và tên</label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <UserCircleIcon className="h-5 w-5 text-gray-400" />
-              </div>
-              <input 
-                type="text" 
-                name="full_name"
-                value={formData.full_name}
-                onChange={handleChange}
-                required
-                className="pl-10 w-full rounded-xl border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500"
-                placeholder="Nhập họ và tên..."
-              />
-            </div>
-          </div>
-
-          {/* Phone Number */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">Số điện thoại</label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <DevicePhoneMobileIcon className="h-5 w-5 text-gray-400" />
-              </div>
-              <input 
-                type="tel" 
-                name="phone_number"
-                value={formData.phone_number}
-                onChange={handleChange}
-                className="pl-10 w-full rounded-xl border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500"
-                placeholder="Ví dụ: 0912345678"
-              />
-            </div>
-          </div>
-
-          {/* Contact Email */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">Email liên hệ</label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <EnvelopeIcon className="h-5 w-5 text-gray-400" />
-              </div>
-              <input 
-                type="email" 
-                name="contact_email"
-                value={formData.contact_email}
-                onChange={handleChange}
-                className="pl-10 w-full rounded-xl border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500"
-                placeholder="Ví dụ: nguyenvana@gmail.com"
-              />
-            </div>
-          </div>
-
-          <hr className="border-gray-100 my-8" />
-          
-          <h2 className="text-xl font-bold text-gray-800 mb-4">Đổi mật khẩu</h2>
-          <p className="text-sm text-gray-500 mb-6">Bỏ trống nếu bạn không muốn thay đổi mật khẩu.</p>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">Mật khẩu mới</label>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Họ và Tên
+              </label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <KeyIcon className="h-5 w-5 text-gray-400" />
-                </div>
-                <input 
-                  type="password" 
-                  name="password"
-                  value={formData.password}
-                  onChange={handleChange}
-                  className="pl-10 w-full rounded-xl border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500"
-                  placeholder="••••••••"
+                <UserCircleIcon className="w-5 h-5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  required
+                  value={formData.full_name}
+                  onChange={(e) => setFormData(prev => ({ ...prev, full_name: e.target.value }))}
+                  className="input-field pl-10 text-sm"
+                  placeholder="Nhập họ và tên"
                 />
               </div>
             </div>
-            
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">Xác nhận mật khẩu</label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <KeyIcon className="h-5 w-5 text-gray-400" />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Email liên hệ
+                </label>
+                <div className="relative">
+                  <EnvelopeIcon className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="email"
+                    value={formData.contact_email}
+                    onChange={(e) => setFormData(prev => ({ ...prev, contact_email: e.target.value }))}
+                    className="input-field pl-10 text-sm"
+                    placeholder="name@gmail.com"
+                  />
                 </div>
-                <input 
-                  type="password" 
-                  name="confirm_password"
-                  value={formData.confirm_password}
-                  onChange={handleChange}
-                  className="pl-10 w-full rounded-xl border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500"
-                  placeholder="••••••••"
-                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Số điện thoại
+                </label>
+                <div className="relative">
+                  <DevicePhoneMobileIcon className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="tel"
+                    value={formData.phone_number}
+                    onChange={(e) => setFormData(prev => ({ ...prev, phone_number: e.target.value }))}
+                    className="input-field pl-10 text-sm"
+                    placeholder="0987654321"
+                  />
+                </div>
               </div>
             </div>
           </div>
 
-          <div className="pt-6 mt-4 flex justify-end">
+          {/* Change Password Group */}
+          <div className="pt-6 border-t border-slate-100 space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+              Đổi mật khẩu (Bỏ trống nếu không muốn đổi)
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Mật khẩu mới
+                </label>
+                <div className="relative">
+                  <KeyIcon className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="password"
+                    value={formData.password}
+                    onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
+                    className="input-field pl-10 text-sm"
+                    placeholder="Mật khẩu mới ít nhất 8 ký tự"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Xác nhận mật khẩu mới
+                </label>
+                <div className="relative">
+                  <KeyIcon className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="password"
+                    value={formData.confirm_password}
+                    onChange={(e) => setFormData(prev => ({ ...prev, confirm_password: e.target.value }))}
+                    className="input-field pl-10 text-sm"
+                    placeholder="Nhập lại mật khẩu mới"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {formData.password && (
+              <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl space-y-1 text-xs text-slate-600">
+                <p className="font-semibold text-slate-700 mb-1">Yêu cầu bảo mật mật khẩu mới:</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <span className={`flex items-center gap-1.5 ${validations.length ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+                    <CheckCircleIcon className="w-4 h-4" /> Ít nhất 8 ký tự
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${validations.uppercase ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+                    <CheckCircleIcon className="w-4 h-4" /> Có chữ hoa
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${validations.lowercase ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+                    <CheckCircleIcon className="w-4 h-4" /> Có chữ thường
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${validations.number ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+                    <CheckCircleIcon className="w-4 h-4" /> Có chữ số
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${validations.special ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+                    <CheckCircleIcon className="w-4 h-4" /> Ký tự đặc biệt (!@#$)
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="pt-4 border-t border-slate-100 flex justify-end">
             <button
               type="submit"
-              disabled={loading}
-              className="bg-primary-600 text-white px-8 py-3 rounded-xl font-semibold hover:bg-primary-700 transition-colors shadow-sm disabled:bg-primary-400"
+              disabled={loading || (formData.password && (!isPasswordValid || formData.password !== formData.confirm_password))}
+              className="btn-primary text-sm px-6 py-2.5 disabled:opacity-50"
             >
-              {loading ? 'Đang lưu...' : 'Lưu thay đổi'}
+              {loading ? 'Đang lưu thay đổi...' : 'Lưu thông tin tài khoản'}
             </button>
           </div>
-
         </form>
       </div>
     </div>

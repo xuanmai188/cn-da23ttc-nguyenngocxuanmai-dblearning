@@ -1,8 +1,9 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { motion } from 'framer-motion';
 import { GoogleLogin } from '@react-oauth/google';
+import { AcademicCapIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 
 export default function Register() {
   const [formData, setFormData] = useState({
@@ -67,7 +68,7 @@ export default function Register() {
     setFormData(prev => ({ ...prev, [name]: value }));
     
     if (name === 'contact_email') {
-      const emailRegex = /^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$/;
+      const emailRegex = /^[\w-.]+@([\w-]+\.)+[\w-]{2,4}$/;
       if (value && !emailRegex.test(value)) {
         setFieldErrors(prev => ({ ...prev, contact_email: 'Email không hợp lệ (Ví dụ: name@gmail.com)' }));
       } else {
@@ -85,7 +86,6 @@ export default function Register() {
     }
   };
 
-  
   const handleGoogleSuccess = async (credentialResponse) => {
     try {
       setIsGoogleLoading(true);
@@ -97,7 +97,7 @@ export default function Register() {
         navigate('/dashboard');
       }
     } catch (err) {
-      console.error('Google register/login error:', err);
+      console.error('Lỗi đăng ký Google:', err);
       setError(err?.response?.data?.detail || 'Đăng ký/Đăng nhập bằng Google thất bại. Vui lòng thử lại.');
     } finally {
       setIsGoogleLoading(false);
@@ -135,7 +135,7 @@ export default function Register() {
     }
     
     // Validate email
-    const emailRegex = /^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$/;
+    const emailRegex = /^[\w-.]+@([\w-]+\.)+[\w-]{2,4}$/;
     if (!emailRegex.test(formData.contact_email)) {
       setError('Email liên hệ không hợp lệ. Vui lòng kiểm tra lại.');
       return;
@@ -153,7 +153,13 @@ export default function Register() {
     
     try {
       // Chỉ gửi các trường cần thiết lên backend (không gửi confirm_password)
-      const { confirm_password, ...payload } = formData;
+      const payload = {
+        email: formData.email,
+        password: formData.password,
+        full_name: formData.full_name,
+        contact_email: formData.contact_email,
+        phone_number: formData.phone_number
+      };
       await register(payload);
       navigate('/dashboard');
     } catch (err) {
@@ -164,155 +170,214 @@ export default function Register() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-secondary-50 flex items-center justify-center p-4 py-12">
-      <motion.div 
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8"
-      >
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-extrabold text-gray-900 mb-2">Tạo tài khoản</h1>
-          <p className="text-gray-500">Bắt đầu hành trình chinh phục CSDL</p>
+    <div className="min-h-screen bg-[#F7FAFE] flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative overflow-hidden font-sans">
+      {/* Background Soft Blobs */}
+      <div className="pointer-events-none absolute -top-24 -right-24 w-96 h-96 rounded-full bg-primary-100/50 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 -left-24 w-96 h-96 rounded-full bg-sky-100/60 blur-3xl" />
+
+      <div className="sm:mx-auto sm:w-full sm:max-w-xl relative z-10 px-4">
+        {/* Brand Header */}
+        <div className="text-center mb-6">
+          <Link to="/" className="inline-flex items-center gap-2.5 group">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-primary-600 to-primary-500 flex items-center justify-center text-white shadow-lg shadow-primary-500/25 group-hover:scale-105 transition-transform">
+              <AcademicCapIcon className="w-7 h-7" />
+            </div>
+            <div className="text-left">
+              <span className="text-2xl font-extrabold text-slate-900 tracking-tight block">DB Learning</span>
+              <span className="text-xs font-semibold text-primary-600 block -mt-1">Học tập Cơ sở dữ liệu</span>
+            </div>
+          </Link>
+          <h2 className="mt-4 text-xl font-bold tracking-tight text-slate-900">
+            Đăng ký tài khoản học tập
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Khám phá lộ trình học tập cá nhân hóa môn Cơ sở dữ liệu ngay hôm nay
+          </p>
         </div>
 
-        {error && (
-          <div className="bg-red-50 text-red-600 p-3.5 rounded-xl mb-6 text-sm border border-red-100">
-            {error}
-          </div>
-        )}
+        {/* Card */}
+        <motion.div 
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className="bg-white py-8 px-6 shadow-xl shadow-slate-200/50 rounded-2xl border border-[#E2EAF4] sm:px-10"
+        >
+          {error && (
+            <div className="bg-rose-50 text-rose-700 p-3.5 rounded-xl mb-6 text-sm border border-rose-200 flex items-start gap-2.5 shadow-xs">
+              <ExclamationTriangleIcon className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+              <div className="flex-1 leading-relaxed font-medium">
+                {error}
+              </div>
+            </div>
+          )}
 
-        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Họ và Tên <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="text"
-              name="full_name"
-              required
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors outline-none"
-              placeholder="Nguyễn Văn A"
-              value={formData.full_name}
-              onChange={handleChange}
-            />
-          </div>
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Họ và Tên <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="full_name"
+                  required
+                  className="w-full px-3.5 py-2.5 border border-[#E2EAF4] rounded-xl text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-primary-100 focus:border-primary-500 transition-all outline-none text-sm"
+                  placeholder="Nguyễn Văn A"
+                  value={formData.full_name}
+                  onChange={handleChange}
+                />
+              </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Email liên hệ <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="email"
-              name="contact_email"
-              required
-              className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:border-primary-500 outline-none transition-colors ${fieldErrors.contact_email ? 'border-red-500 focus:ring-red-200' : 'border-gray-300 focus:ring-primary-500'}`}
-              placeholder="Ví dụ: nguyenvana@gmail.com"
-              value={formData.contact_email}
-              onChange={handleChange}
-            />
-            {fieldErrors.contact_email && <p className="text-red-500 text-xs mt-1.5">{fieldErrors.contact_email}</p>}
-          </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Tên đăng nhập <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="email"
+                  required
+                  className="w-full px-3.5 py-2.5 border border-[#E2EAF4] rounded-xl text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-primary-100 focus:border-primary-500 transition-all outline-none text-sm"
+                  placeholder="Nhập tên đăng nhập"
+                  value={formData.email}
+                  onChange={handleChange}
+                />
+              </div>
+            </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Số điện thoại <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="tel"
-              name="phone_number"
-              required
-              className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:border-primary-500 outline-none transition-colors ${fieldErrors.phone_number ? 'border-red-500 focus:ring-red-200' : 'border-gray-300 focus:ring-primary-500'}`}
-              placeholder="Ví dụ: 0987654321"
-              value={formData.phone_number}
-              onChange={handleChange}
-            />
-            {fieldErrors.phone_number && <p className="text-red-500 text-xs mt-1.5">{fieldErrors.phone_number}</p>}
-          </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Email liên hệ <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="email"
+                  name="contact_email"
+                  required
+                  className={`w-full px-3.5 py-2.5 border rounded-xl outline-none transition-all text-sm ${
+                    fieldErrors.contact_email 
+                      ? 'border-rose-300 focus:ring-2 focus:ring-rose-100 focus:border-rose-500' 
+                      : 'border-[#E2EAF4] focus:ring-2 focus:ring-primary-100 focus:border-primary-500'
+                  }`}
+                  placeholder="name@gmail.com"
+                  value={formData.contact_email}
+                  onChange={handleChange}
+                />
+                {fieldErrors.contact_email && <p className="text-rose-600 text-xs mt-1">{fieldErrors.contact_email}</p>}
+              </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Tên đăng nhập <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="text"
-              name="email"
-              required
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors outline-none"
-              placeholder="Ten_dang_nhap"
-              value={formData.email}
-              onChange={handleChange}
-            />
-          </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Số điện thoại <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="tel"
+                  name="phone_number"
+                  required
+                  className={`w-full px-3.5 py-2.5 border rounded-xl outline-none transition-all text-sm ${
+                    fieldErrors.phone_number 
+                      ? 'border-rose-300 focus:ring-2 focus:ring-rose-100 focus:border-rose-500' 
+                      : 'border-[#E2EAF4] focus:ring-2 focus:ring-primary-100 focus:border-primary-500'
+                  }`}
+                  placeholder="0987654321"
+                  value={formData.phone_number}
+                  onChange={handleChange}
+                />
+                {fieldErrors.phone_number && <p className="text-rose-600 text-xs mt-1">{fieldErrors.phone_number}</p>}
+              </div>
+            </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Mật khẩu <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="password"
-              name="password"
-              required
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors outline-none"
-              placeholder="Nhập mật khẩu của bạn"
-              value={formData.password}
-              onChange={handleChange}
-            />
-            
-            {formData.password && !isPasswordValid && (
-              <p className="text-red-500 text-xs mt-1.5">Mật khẩu cần ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Mật khẩu <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="password"
+                  name="password"
+                  required
+                  className="w-full px-3.5 py-2.5 border border-[#E2EAF4] rounded-xl text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-primary-100 focus:border-primary-500 transition-all outline-none text-sm"
+                  placeholder="Mật khẩu ít nhất 8 ký tự"
+                  value={formData.password}
+                  onChange={handleChange}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Nhập lại mật khẩu <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="password"
+                  name="confirm_password"
+                  required
+                  className={`w-full px-3.5 py-2.5 border rounded-xl text-slate-900 placeholder-slate-400 outline-none transition-all text-sm ${
+                    confirmPasswordError 
+                      ? 'border-rose-300 focus:ring-2 focus:ring-rose-100 focus:border-rose-500' 
+                      : 'border-[#E2EAF4] focus:ring-2 focus:ring-primary-100 focus:border-primary-500'
+                  }`}
+                  placeholder="Nhập lại mật khẩu"
+                  value={formData.confirm_password}
+                  onChange={handleChange}
+                />
+                {confirmPasswordError && (
+                  <p className="text-rose-600 text-xs mt-1">{confirmPasswordError}</p>
+                )}
+              </div>
+            </div>
+
+            {/* Password Validation Checklist */}
+            {formData.password && (
+              <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl space-y-1.5 text-xs text-slate-600">
+                <p className="font-semibold text-slate-700 mb-1">Tiêu chuẩn bảo mật mật khẩu:</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <span className={`flex items-center gap-1.5 ${validations.length ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+                    <CheckCircleIcon className="w-4 h-4" /> Ít nhất 8 ký tự
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${validations.uppercase ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+                    <CheckCircleIcon className="w-4 h-4" /> Chứa chữ hoa
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${validations.lowercase ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+                    <CheckCircleIcon className="w-4 h-4" /> Chứa chữ thường
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${validations.number ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+                    <CheckCircleIcon className="w-4 h-4" /> Chứa chữ số
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${validations.special ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+                    <CheckCircleIcon className="w-4 h-4" /> Ký tự đặc biệt (!@#$)
+                  </span>
+                </div>
+              </div>
             )}
-          </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Nhập lại mật khẩu <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="password"
-              name="confirm_password"
-              required
-              className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 transition-colors ${
-                confirmPasswordError ? 'border-red-500 focus:ring-red-200 focus:border-red-500' : 'border-gray-300 focus:ring-primary-500 focus:border-primary-500'
-              }`}
-              placeholder="Nhập lại mật khẩu của bạn"
-              value={formData.confirm_password}
-              onChange={handleChange}
-            />
-            {confirmPasswordError && (
-              <p className="text-red-500 text-xs mt-1.5">{confirmPasswordError}</p>
-            )}
-          </div>
+            <button
+              type="submit"
+              disabled={
+                isLoading ||
+                !isPasswordValid ||
+                !isPasswordsMatch ||
+                Boolean(confirmPasswordError) ||
+                Boolean(fieldErrors.contact_email) ||
+                Boolean(fieldErrors.phone_number)
+              }
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white py-3 rounded-xl font-semibold transition-all duration-200 shadow-md shadow-primary-600/20 hover:shadow-lg hover:-translate-y-0.5 focus:ring-4 focus:ring-primary-100 disabled:opacity-50 disabled:transform-none disabled:cursor-not-allowed flex justify-center mt-4 text-sm cursor-pointer"
+            >
+              {isLoading ? 'Đang xử lý...' : 'Đăng ký ngay'}
+            </button>
+          </form>
 
-          <button
-            type="submit"
-            disabled={
-              isLoading ||
-              !isPasswordValid ||
-              !isPasswordsMatch ||
-              Boolean(confirmPasswordError) ||
-              Boolean(fieldErrors.contact_email) ||
-              Boolean(fieldErrors.phone_number)
-            }
-            className="w-full bg-primary-600 text-white py-2.5 rounded-lg font-semibold hover:bg-primary-700 transition-colors focus:ring-4 focus:ring-primary-200 disabled:opacity-50 disabled:cursor-not-allowed flex justify-center mt-6"
-          >
-            {isLoading ? 'Đang xử lý...' : 'Đăng ký ngay'}
-          </button>
-        </form>
-
-        <div className="mt-6">
-          <div className="relative">
+          <div className="relative my-6">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-gray-300" />
+              <div className="w-full border-t border-[#E2EAF4]" />
             </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-2 bg-white text-gray-500">Hoặc tiếp tục với</span>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-white px-3 text-slate-400 font-semibold tracking-wider">Hoặc tiếp tục với</span>
             </div>
           </div>
 
-          <div className="mt-6 flex justify-center">
+          <div className="flex justify-center w-full">
             {isGoogleLoading ? (
-              <div className="flex items-center space-x-2 text-primary-600 font-medium py-2">
-                <div className="w-5 h-5 border-2 border-primary-600 border-t-transparent rounded-full animate-spin"></div>
+              <div className="flex items-center space-x-2 text-primary-600 font-semibold text-sm py-2">
+                <div className="w-4 h-4 border-2 border-primary-600 border-t-transparent rounded-full animate-spin"></div>
                 <span>Đang xử lý đăng ký với Google...</span>
               </div>
             ) : (
@@ -322,21 +387,22 @@ export default function Register() {
                 useOneTap={false}
                 theme="outline"
                 size="large"
-                width="100%"
+                width="384"
                 text="signup_with"
                 shape="rectangular"
+                locale="vi"
               />
             )}
           </div>
-        </div>
 
-        <p className="mt-8 text-center text-sm text-gray-600">
-          Đã có tài khoản?{' '}
-          <Link to="/login" className="font-semibold text-primary-600 hover:text-primary-500">
-            Đăng nhập
-          </Link>
-        </p>
-      </motion.div>
+          <p className="mt-6 text-center text-sm text-slate-600">
+            Đã có tài khoản?{' '}
+            <Link to="/login" className="font-semibold text-primary-600 hover:text-primary-700 transition-colors">
+              Đăng nhập ngay
+            </Link>
+          </p>
+        </motion.div>
+      </div>
     </div>
   );
 }

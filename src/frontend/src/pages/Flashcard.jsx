@@ -3,16 +3,14 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { quizApi } from '../api/quizApi';
 import { learningApi } from '../api/learningApi';
 import { recommendationApi } from '../api/recommendationApi';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { 
   XMarkIcon, 
-  ChevronLeftIcon, 
-  ChevronRightIcon, 
   ArrowPathIcon,
   CheckIcon,
   CheckCircleIcon,
   ArrowUturnLeftIcon,
-  AcademicCapIcon
+  RectangleStackIcon
 } from '@heroicons/react/24/outline';
 
 export default function Flashcard() {
@@ -21,6 +19,8 @@ export default function Flashcard() {
   const [flashcards, setFlashcards] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
+  const [hasFlipped, setHasFlipped] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [session, setSession] = useState(null);
   const [topicId, setTopicId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -29,7 +29,7 @@ export default function Flashcard() {
   // Statistics & Interaction Logging
   const [sessionResults, setSessionResults] = useState({}); // { [flashcardId]: { result, responseTimeMs } }
   const [cardStartTime, setCardStartTime] = useState(Date.now());
-  const loggedCardsRef = useRef(new Set()); // track logged flashcard ids in current round
+  const loggedCardsRef = useRef(new Set());
 
   useEffect(() => {
     const fetchData = async () => {
@@ -38,12 +38,12 @@ export default function Flashcard() {
         recommendationApi.trackItemClick(itemId).catch(() => {});
         setTopicId(item.topic_id);
         const cards = await quizApi.getFlashcards(itemId);
-        setFlashcards(cards);
+        setFlashcards(cards || []);
         const sess = await learningApi.startSession(itemId);
         setSession(sess);
         setCardStartTime(Date.now());
       } catch (err) {
-        console.error("Error fetching flashcards", err);
+        console.error("Lỗi khi tải flashcards:", err);
       } finally {
         setLoading(false);
       }
@@ -51,18 +51,26 @@ export default function Flashcard() {
     fetchData();
   }, [itemId]);
 
-  // Reset timer on card change
+  // Reset timer & flip state on card change
   useEffect(() => {
     setCardStartTime(Date.now());
     setIsFlipped(false);
+    setHasFlipped(false);
+    setIsSubmitting(false);
   }, [currentIndex]);
+
+  const handleFlipCard = () => {
+    if (isSubmitting) return;
+    setIsFlipped((prev) => !prev);
+    setHasFlipped(true);
+  };
 
   const handleFinish = async () => {
     if (session) {
       try {
         await learningApi.endSession(session.id);
       } catch (err) {
-        console.error("Error ending session", err);
+        console.error("Lỗi khi kết thúc phiên:", err);
       }
     }
     if (topicId) {
@@ -75,6 +83,8 @@ export default function Flashcard() {
   const handleRestart = () => {
     setCurrentIndex(0);
     setIsFlipped(false);
+    setHasFlipped(false);
+    setIsSubmitting(false);
     setIsFinished(false);
     setSessionResults({});
     loggedCardsRef.current = new Set();
@@ -82,66 +92,42 @@ export default function Flashcard() {
   };
 
   const recordAnswer = async (result) => {
+    if (!hasFlipped || isSubmitting) return;
     const currentCard = flashcards[currentIndex];
     if (!currentCard) return;
 
+    setIsSubmitting(true);
     const responseTimeMs = Math.max(100, Date.now() - cardStartTime);
 
-    // Save to state for session summary
     setSessionResults(prev => ({
       ...prev,
       [currentCard.id]: { result, responseTimeMs }
     }));
     loggedCardsRef.current.add(currentCard.id);
 
-    // Call Backend API to log interaction into flashcard_logs
     try {
       await quizApi.logFlashcard(currentCard.id, result, responseTimeMs);
     } catch (err) {
-      console.error("Failed to log flashcard interaction:", err);
+      console.error("Lỗi ghi nhận flashcard log:", err);
     }
 
-    // Move to next card or finish deck
     if (currentIndex < flashcards.length - 1) {
       setIsFlipped(false);
       setTimeout(() => {
         setCurrentIndex(c => c + 1);
-      }, 150);
+      }, 220);
     } else {
+      setIsSubmitting(false);
       setIsFinished(true);
-    }
-  };
-
-  const nextCard = () => {
-    const currentCard = flashcards[currentIndex];
-    // If user skipped without rating, log as skipped
-    if (currentCard && !loggedCardsRef.current.has(currentCard.id)) {
-      const responseTimeMs = Math.max(100, Date.now() - cardStartTime);
-      quizApi.logFlashcard(currentCard.id, 'skipped', responseTimeMs).catch(() => {});
-      loggedCardsRef.current.add(currentCard.id);
-    }
-
-    if (currentIndex < flashcards.length - 1) {
-      setIsFlipped(false);
-      setTimeout(() => setCurrentIndex(c => c + 1), 150);
-    } else {
-      setIsFinished(true);
-    }
-  };
-
-  const prevCard = () => {
-    if (currentIndex > 0) {
-      setIsFlipped(false);
-      setTimeout(() => setCurrentIndex(c => c - 1), 150);
     }
   };
 
   if (loading) {
     return (
-      <div className="h-screen flex items-center justify-center bg-gray-950 text-white">
+      <div className="min-h-screen flex items-center justify-center bg-[#F7FAFE] text-slate-700 font-sans">
         <div className="flex flex-col items-center gap-3">
-          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-500"></div>
-          <p className="text-gray-400 text-sm">Đang tải flashcards...</p>
+          <div className="w-10 h-10 border-3 border-primary-200 border-t-primary-600 rounded-full animate-spin"></div>
+          <p className="text-slate-500 text-sm font-semibold">Đang chuẩn bị bộ thẻ ghi nhớ Flashcard...</p>
         </div>
       </div>
     );
@@ -149,11 +135,18 @@ export default function Flashcard() {
 
   if (!flashcards.length) {
     return (
-      <div className="h-screen flex flex-col items-center justify-center bg-gray-950 text-white p-4">
-        <p className="text-xl mb-4 text-gray-300">Không có thẻ nào trong bộ này</p>
-        <button onClick={() => navigate(-1)} className="px-5 py-2.5 bg-gray-800 hover:bg-gray-700 rounded-xl text-sm font-medium">
-          Quay lại
-        </button>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F7FAFE] p-4 font-sans">
+        <div className="card-modern p-8 max-w-sm w-full text-center">
+          <RectangleStackIcon className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+          <h2 className="text-base font-bold text-slate-900 mb-2">Chưa có thẻ ghi nhớ</h2>
+          <p className="text-xs text-slate-500 mb-6">Bộ thẻ Flashcard này hiện đang được cập nhật nội dung.</p>
+          <button 
+            onClick={() => topicId ? navigate(`/topics/${topicId}`) : navigate('/topics')} 
+            className="btn-primary w-full"
+          >
+            Quay lại chủ đề
+          </button>
+        </div>
       </div>
     );
   }
@@ -165,48 +158,51 @@ export default function Flashcard() {
     const scorePercent = flashcards.length > 0 ? Math.round((correctCount / flashcards.length) * 100) : 0;
 
     return (
-      <div className="min-h-screen bg-gray-950 flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-lg bg-gray-900 border border-gray-800 rounded-3xl p-8 sm:p-10 shadow-2xl text-center">
-          <div className="w-20 h-20 mx-auto mb-6 bg-emerald-500/10 text-emerald-400 rounded-full flex items-center justify-center border-2 border-emerald-500/20">
-            <CheckCircleIcon className="w-12 h-12" />
+      <div className="min-h-screen bg-[#F7FAFE] flex flex-col items-center justify-center p-4 font-sans">
+        <div className="w-full max-w-md bg-white border border-[#E2EAF4] rounded-3xl p-8 shadow-xl text-center">
+          <div className="w-16 h-16 mx-auto mb-5 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center border border-emerald-200">
+            <CheckCircleIcon className="w-10 h-10" />
           </div>
 
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-white mb-2">
-            Hoàn thành bộ Flashcard!
+          <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-primary-50 text-primary-700 border border-primary-200 mb-2">
+            Đã hoàn thành lượt ôn tập
+          </span>
+          <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight mb-2">
+            Tổng kết kết quả ghi nhớ
           </h2>
-          <p className="text-gray-400 text-sm mb-8">
-            Hệ thống đã ghi nhận đầy đủ kết quả ghi nhớ và thời gian phản hồi của bạn.
+          <p className="text-slate-500 text-xs sm:text-sm mb-6 leading-relaxed">
+            Hệ thống đã lưu lại độ chính xác và thời gian phản hồi để thuật toán sắp xếp lần ôn tập tối ưu tiếp theo.
           </p>
 
           <div className="grid grid-cols-3 gap-3 mb-8">
-            <div className="bg-gray-800/60 border border-gray-700/50 rounded-2xl p-4">
-              <div className="text-2xl font-bold text-emerald-400">{correctCount}</div>
-              <div className="text-xs text-gray-400 mt-1">Đã nhớ</div>
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5">
+              <div className="text-2xl font-black text-emerald-700">{correctCount}</div>
+              <div className="text-xs font-bold text-emerald-800 mt-0.5">Đã nhớ tốt</div>
             </div>
-            <div className="bg-gray-800/60 border border-gray-700/50 rounded-2xl p-4">
-              <div className="text-2xl font-bold text-rose-400">{incorrectCount}</div>
-              <div className="text-xs text-gray-400 mt-1">Chưa nhớ</div>
+            <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5">
+              <div className="text-2xl font-black text-rose-700">{incorrectCount}</div>
+              <div className="text-xs font-bold text-rose-800 mt-0.5">Cần xem lại</div>
             </div>
-            <div className="bg-gray-800/60 border border-gray-700/50 rounded-2xl p-4">
-              <div className="text-2xl font-bold text-blue-400">{scorePercent}%</div>
-              <div className="text-xs text-gray-400 mt-1">Tỷ lệ nhớ</div>
+            <div className="bg-primary-50 border border-primary-200 rounded-2xl p-3.5">
+              <div className="text-2xl font-black text-primary-700">{scorePercent}%</div>
+              <div className="text-xs font-bold text-primary-800 mt-0.5">Tỷ lệ nhớ</div>
             </div>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3">
             <button
               onClick={handleRestart}
-              className="flex-1 flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-white font-medium text-sm transition-colors border border-gray-700"
+              className="flex-1 btn-secondary text-xs"
             >
-              <ArrowUturnLeftIcon className="w-4 h-4" />
-              Ôn lại từ đầu
+              <ArrowUturnLeftIcon className="w-4 h-4 mr-1" />
+              Ôn lại bộ thẻ
             </button>
             <button
               onClick={handleFinish}
-              className="flex-1 flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-medium text-sm shadow-lg shadow-primary-600/30 transition-colors"
+              className="flex-1 btn-primary text-xs"
             >
-              <CheckIcon className="w-4 h-4" />
-              Lưu & Thoát
+              <CheckIcon className="w-4 h-4 mr-1" />
+              Lưu & Quay lại
             </button>
           </div>
         </div>
@@ -215,138 +211,155 @@ export default function Flashcard() {
   }
 
   const currentCard = flashcards[currentIndex];
+  const progressPercent = Math.round(((currentIndex + 1) / flashcards.length) * 100);
 
   return (
-    <div className="min-h-screen bg-gray-950 flex flex-col items-center justify-center p-4">
-      {/* Close button */}
-      <button 
-        onClick={handleFinish} 
-        className="absolute top-6 right-6 text-gray-400 hover:text-white p-2 rounded-full hover:bg-gray-800 transition-colors"
-        title="Thoát phiên học"
-      >
-        <XMarkIcon className="h-7 w-7" />
-      </button>
-
-      <div className="w-full max-w-2xl">
-        {/* Top Info */}
-        <div className="text-gray-400 text-sm font-medium mb-3 flex justify-between items-center px-1">
-          <div className="flex items-center gap-2">
-            <AcademicCapIcon className="w-5 h-5 text-primary-400" />
-            <span>Học Flashcards</span>
+    <div className="min-h-screen bg-[#F7FAFE] flex flex-col justify-between p-4 sm:p-6 font-sans">
+      {/* Top Bar Navigation */}
+      <header className="max-w-2xl w-full mx-auto flex items-center justify-between pb-4 border-b border-[#E2EAF4]">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => topicId ? navigate(`/topics/${topicId}`) : navigate('/topics')}
+            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-white border border-[#E2EAF4] transition-colors"
+            title="Thoát ôn tập"
+          >
+            <XMarkIcon className="w-5 h-5" />
+          </button>
+          <div>
+            <h1 className="text-sm font-bold text-slate-900">Ôn tập thẻ ghi nhớ (Flashcard)</h1>
+            <p className="text-xs text-slate-400">Thẻ {currentIndex + 1} trên tổng số {flashcards.length}</p>
           </div>
-          <span className="font-semibold text-gray-300">
-            {currentIndex + 1} / {flashcards.length}
-          </span>
         </div>
 
-        {/* Progress bar */}
-        <div className="w-full bg-gray-800 h-2 rounded-full mb-8 overflow-hidden">
-          <div
-            className="bg-primary-500 h-full rounded-full transition-all duration-300"
-            style={{ width: `${((currentIndex + 1) / flashcards.length) * 100}%` }}
-          />
+        {/* Progress pill */}
+        <div className="flex items-center gap-2">
+          <div className="w-24 h-2 bg-slate-200 rounded-full overflow-hidden">
+            <div 
+              className="h-full bg-primary-600 rounded-full transition-all duration-300"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+          <span className="text-xs font-bold text-slate-700">{progressPercent}%</span>
         </div>
+      </header>
 
-        {/* Card Component */}
-        <div className="relative w-full aspect-[4/3] perspective-1000 mb-6">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={currentIndex + (isFlipped ? '-back' : '-front')}
-              initial={{ rotateX: isFlipped ? -90 : 90, opacity: 0 }}
-              animate={{ rotateX: 0, opacity: 1 }}
-              exit={{ rotateX: isFlipped ? 90 : -90, opacity: 0 }}
-              transition={{ duration: 0.25 }}
-              onClick={() => setIsFlipped(!isFlipped)}
-              className="absolute inset-0 w-full h-full bg-white rounded-3xl shadow-2xl cursor-pointer flex flex-col items-center justify-center p-8 sm:p-12 text-center select-none border border-gray-100"
-              style={{ transformStyle: 'preserve-3d' }}
+      {/* Main Flashcard Viewport */}
+      <main className="max-w-2xl w-full mx-auto my-auto py-8">
+        <div style={{ perspective: '1200px' }}>
+          <motion.div
+            onClick={handleFlipCard}
+            animate={{ rotateY: isFlipped ? 180 : 0 }}
+            transition={{ duration: 0.45, ease: 'easeOut' }}
+            style={{ transformStyle: 'preserve-3d' }}
+            className="relative min-h-[320px] sm:min-h-[360px] w-full rounded-3xl cursor-pointer select-none"
+          >
+            {/* Front of card */}
+            <div
+              style={{
+                backfaceVisibility: 'hidden',
+                WebkitBackfaceVisibility: 'hidden',
+              }}
+              className="absolute inset-0 rounded-3xl bg-white border border-[#E2EAF4] shadow-xl hover:border-primary-300 hover:shadow-2xl transition-shadow p-8 sm:p-10 flex flex-col justify-between"
             >
-              {/* Badge side */}
-              <div className="absolute top-6 left-6">
-                <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
-                  isFlipped ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'
-                }`}>
-                  {isFlipped ? 'Câu trả lời / Giải nghĩa' : 'Thuật ngữ / Câu hỏi'}
-                </span>
+              <div>
+                <div className="flex items-center justify-between mb-6">
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-primary-50 text-primary-700 border border-primary-200">
+                    Thuật ngữ / Câu hỏi
+                  </span>
+                  <span className="text-xs text-slate-400 font-medium">Nhấn chuột để lật thẻ</span>
+                </div>
+                <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-relaxed text-center py-8">
+                  {currentCard?.question}
+                </h3>
               </div>
 
-              {/* Flip icon */}
-              <button 
-                onClick={(e) => { e.stopPropagation(); setIsFlipped(!isFlipped); }}
-                className="absolute top-6 right-6 p-2 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
-                title="Lật thẻ"
-              >
-                <ArrowPathIcon className="h-5 w-5" />
-              </button>
+              <div className="text-center text-xs text-slate-400 pt-4 border-t border-slate-100 flex items-center justify-center gap-1.5 font-medium">
+                <ArrowPathIcon className="w-4 h-4 text-primary-500" />
+                <span>Nhấn để xem câu trả lời / giải thích chi tiết</span>
+              </div>
+            </div>
 
-              {/* Content */}
-              <div className="my-auto max-w-xl">
-                <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-gray-800 leading-snug">
-                  {isFlipped ? currentCard.answer : currentCard.question}
-                </h2>
+            {/* Back of card (counter-rotated 180deg so text is never mirrored) */}
+            <div
+              style={{
+                transform: 'rotateY(180deg)',
+                backfaceVisibility: 'hidden',
+                WebkitBackfaceVisibility: 'hidden',
+              }}
+              className="absolute inset-0 rounded-3xl bg-gradient-to-b from-primary-50/40 via-white to-white border border-primary-200 shadow-xl p-8 sm:p-10 flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between mb-4">
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    Đáp án &amp; Giải nghĩa
+                  </span>
+                  <span className="text-xs text-slate-400 font-medium">Nhấn để lật lại</span>
+                </div>
+                <p className="text-base sm:text-lg text-slate-800 leading-relaxed py-4 font-medium text-left">
+                  {currentCard?.answer}
+                </p>
               </div>
 
-              <p className="text-gray-400 text-xs sm:text-sm font-medium mt-auto pt-4 flex items-center gap-1.5">
-                <ArrowPathIcon className="w-3.5 h-3.5" />
-                <span>Nhấp chuột vào thẻ để lật {isFlipped ? 'lại câu hỏi' : 'xem đáp án'}</span>
-              </p>
-            </motion.div>
-          </AnimatePresence>
+              <div className="text-center text-xs text-slate-500 pt-4 border-t border-slate-100 font-medium">
+                Chọn đánh giá mức độ nhớ bên dưới để chuyển sang thẻ tiếp theo
+              </div>
+            </div>
+          </motion.div>
         </div>
 
-        {/* Action Controls & Memory Rating Buttons */}
-        <div className="space-y-4">
-          {/* Rating Buttons: Hiện khi học viên lật thẻ */}
-          {isFlipped ? (
-            <div className="grid grid-cols-2 gap-4 animate-fade-in">
-              <button
-                onClick={() => recordAnswer('incorrect')}
-                className="flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl bg-rose-600/90 hover:bg-rose-600 text-white font-semibold text-sm sm:text-base shadow-lg shadow-rose-600/20 active:scale-98 transition-all"
-              >
-                <XMarkIcon className="w-5 h-5 stroke-[2.5]" />
-                <span>Chưa nhớ (Cần ôn lại)</span>
-              </button>
-
-              <button
-                onClick={() => recordAnswer('correct')}
-                className="flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl bg-emerald-600/90 hover:bg-emerald-600 text-white font-semibold text-sm sm:text-base shadow-lg shadow-emerald-600/20 active:scale-98 transition-all"
-              >
-                <CheckIcon className="w-5 h-5 stroke-[2.5]" />
-                <span>Đã nhớ (Thuộc bài)</span>
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center justify-center">
-              <button
-                onClick={() => setIsFlipped(true)}
-                className="w-full sm:w-auto px-10 py-3.5 rounded-2xl bg-primary-600 hover:bg-primary-500 text-white font-semibold text-base shadow-lg shadow-primary-600/25 active:scale-98 transition-all flex items-center justify-center gap-2"
-              >
-                <ArrowPathIcon className="w-5 h-5" />
-                <span>Lật thẻ xem đáp án</span>
-              </button>
-            </div>
+        {/* Rating Controls (Unlocked only after flipping the card) */}
+        <div className="mt-8 flex flex-col items-center gap-3">
+          {!hasFlipped && (
+            <p className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+              <ArrowPathIcon className="w-4 h-4 text-primary-600" />
+              <span>Hãy nhấn vào thẻ để lật xem đáp án trước khi đánh giá và chuyển thẻ</span>
+            </p>
           )}
 
-          {/* Navigation Controls */}
-          <div className="flex items-center justify-between px-2 pt-2">
+          <div className="flex items-center justify-center gap-3 w-full sm:w-auto">
+            {!hasFlipped && (
+              <button
+                type="button"
+                onClick={handleFlipCard}
+                className="flex-1 sm:flex-initial px-5 py-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs sm:text-sm transition-all hover:-translate-y-0.5 cursor-pointer shadow-md shadow-primary-600/20 inline-flex items-center justify-center gap-1.5"
+              >
+                <ArrowPathIcon className="w-4 h-4" />
+                <span>Lật thẻ xem đáp án</span>
+              </button>
+            )}
             <button
-              onClick={prevCard}
-              disabled={currentIndex === 0}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gray-900 border border-gray-800 text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed hover:bg-gray-800 transition-colors text-sm"
+              type="button"
+              onClick={() => recordAnswer('incorrect')}
+              disabled={!hasFlipped || isSubmitting}
+              className={`flex-1 sm:flex-initial px-5 py-3 rounded-xl font-bold text-xs sm:text-sm transition-all border ${
+                hasFlipped && !isSubmitting
+                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 hover:-translate-y-0.5 cursor-pointer shadow-xs'
+                  : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
+              }`}
+              title={!hasFlipped ? 'Vui lòng lật thẻ xem đáp án trước' : 'Đánh dấu chưa nhớ và chuyển thẻ'}
             >
-              <ChevronLeftIcon className="h-4 w-4" />
-              <span>Thẻ trước</span>
+              ✕ Chưa nhớ
             </button>
-
             <button
-              onClick={nextCard}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gray-900 border border-gray-800 text-gray-300 hover:bg-gray-800 transition-colors text-sm"
+              type="button"
+              onClick={() => recordAnswer('correct')}
+              disabled={!hasFlipped || isSubmitting}
+              className={`flex-1 sm:flex-initial px-6 py-3 rounded-xl font-bold text-xs sm:text-sm transition-all ${
+                hasFlipped && !isSubmitting
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white hover:-translate-y-0.5 cursor-pointer shadow-md shadow-emerald-600/25'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-70'
+              }`}
+              title={!hasFlipped ? 'Vui lòng lật thẻ xem đáp án trước' : 'Đánh dấu đã nhớ tốt và chuyển thẻ'}
             >
-              <span>{currentIndex === flashcards.length - 1 ? 'Kết thúc' : 'Bỏ qua / Thẻ tiếp'}</span>
-              <ChevronRightIcon className="h-4 w-4" />
+              ✓ Đã nhớ tốt
             </button>
           </div>
         </div>
-      </div>
+      </main>
+
+      <footer className="text-center text-xs text-slate-400 py-2">
+        Hệ thống cá nhân hóa lộ trình học tập Cơ sở dữ liệu • Flashcard Mode
+      </footer>
     </div>
   );
 }

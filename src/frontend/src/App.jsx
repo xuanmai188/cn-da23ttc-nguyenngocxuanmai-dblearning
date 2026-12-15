@@ -9,10 +9,10 @@ import AdminLogin from './pages/admin/AdminLogin';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import UserManagement from './pages/admin/UserManagement';
 import ContentManagement from './pages/admin/ContentManagement';
-import RecommendationManagement from './pages/admin/RecommendationManagement';
 import OnboardingStats from './pages/admin/OnboardingStats';
 import Statistics from './pages/admin/Statistics';
 import Reports from './pages/admin/Reports';
+import CommunityModeration from './pages/admin/CommunityModeration';
 import AdminSettings from './pages/admin/AdminSettings';
 
 import Home from './pages/Home';
@@ -23,6 +23,9 @@ import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import Dashboard from './pages/Dashboard';
 import LearningPath from './pages/LearningPath';
+import StudyPlan from './pages/StudyPlan';
+import Achievements from './pages/Achievements';
+import Community from './pages/Community';
 import Topics from './pages/Topics';
 import TopicDetail from './pages/TopicDetail';
 import LearningItem from './pages/LearningItem';
@@ -47,10 +50,12 @@ function App() {
         <Route path="/admin/dashboard" element={<AdminRoute><AdminLayout><AdminDashboard /></AdminLayout></AdminRoute>} />
         <Route path="/admin/users" element={<AdminRoute><AdminLayout><UserManagement /></AdminLayout></AdminRoute>} />
         <Route path="/admin/content" element={<AdminRoute><AdminLayout><ContentManagement /></AdminLayout></AdminRoute>} />
-        <Route path="/admin/recommendations" element={<AdminRoute><AdminLayout><RecommendationManagement /></AdminLayout></AdminRoute>} />
+        <Route path="/admin/recommendations" element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="/admin/onboarding" element={<AdminRoute><AdminLayout><OnboardingStats /></AdminLayout></AdminRoute>} />
+        <Route path="/admin/survey-stats" element={<Navigate to="/admin/onboarding" replace />} />
         <Route path="/admin/statistics" element={<AdminRoute><AdminLayout><Statistics /></AdminLayout></AdminRoute>} />
         <Route path="/admin/reports" element={<AdminRoute><AdminLayout><Reports /></AdminLayout></AdminRoute>} />
+        <Route path="/admin/moderation" element={<AdminRoute><AdminLayout><CommunityModeration /></AdminLayout></AdminRoute>} />
         <Route path="/admin/settings" element={<AdminRoute><AdminLayout><AdminSettings /></AdminLayout></AdminRoute>} />
 
         {/* Public Landing Page */}
@@ -61,6 +66,10 @@ function App() {
         <Route path="/dashboard" element={<ProtectedRoute><Layout><Dashboard /></Layout></ProtectedRoute>} />
         <Route path="/settings" element={<ProtectedRoute><Layout><Settings /></Layout></ProtectedRoute>} />
         <Route path="/my-path" element={<ProtectedRoute><Layout><LearningPath /></Layout></ProtectedRoute>} />
+        <Route path="/study-plan" element={<ProtectedRoute><Layout><StudyPlan /></Layout></ProtectedRoute>} />
+        <Route path="/achievements" element={<ProtectedRoute><Layout><Achievements /></Layout></ProtectedRoute>} />
+        <Route path="/community" element={<ProtectedRoute><Layout><Community /></Layout></ProtectedRoute>} />
+        <Route path="/learning-path" element={<Navigate to="/my-path" replace />} />
         <Route path="/topics" element={<ProtectedRoute><Layout><Topics /></Layout></ProtectedRoute>} />
         <Route path="/topics/:topicId" element={<ProtectedRoute><Layout><TopicDetail /></Layout></ProtectedRoute>} />
         <Route path="/learning/:itemId" element={<ProtectedRoute><Layout><LearningItem /></Layout></ProtectedRoute>} />

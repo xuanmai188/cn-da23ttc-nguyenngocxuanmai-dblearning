@@ -8,10 +8,6 @@ import {
   ArrowPathIcon,
   CalendarDaysIcon,
   SparklesIcon,
-  CheckCircleIcon,
-  CursorArrowRaysIcon,
-  BookOpenIcon,
-  FunnelIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ExclamationTriangleIcon,
@@ -38,12 +34,14 @@ export default function Statistics() {
   // Table filters & sorting
   const [topicSortField, setTopicSortField] = useState('sessions');
   const [topicSortDir, setTopicSortDir] = useState('desc');
+  const [topicPage, setTopicPage] = useState(1);
+  const topicPageSize = 5;
 
   const [recSearch, setRecSearch] = useState('');
   const [recTypeFilter, setRecTypeFilter] = useState('all');
   const [recSortBy, setRecSortBy] = useState('times_recommended');
   const [recPage, setRecPage] = useState(1);
-  const recPageSize = 8;
+  const recPageSize = 5;
 
   const fetchStats = async (range = rangeType, start = startDate, end = endDate, isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -85,6 +83,7 @@ export default function Statistics() {
 
   const handleRangeChange = (type) => {
     setRangeType(type);
+    setTopicPage(1);
     setRecPage(1);
     if (type === 'custom') {
       setCustomOpen(true);
@@ -101,6 +100,7 @@ export default function Statistics() {
       return;
     }
     setRangeType('custom');
+    setTopicPage(1);
     setRecPage(1);
     fetchStats('custom', startDate, endDate);
   };
@@ -121,6 +121,7 @@ export default function Statistics() {
   }, [stats?.topic_activities, topicSortField, topicSortDir]);
 
   const handleTopicSort = (field) => {
+    setTopicPage(1);
     if (topicSortField === field) {
       setTopicSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
     } else {
@@ -128,6 +129,13 @@ export default function Statistics() {
       setTopicSortDir('desc');
     }
   };
+
+  const totalTopicPages = Math.ceil(sortedTopics.length / topicPageSize) || 1;
+  const safeTopicPage = Math.min(topicPage, totalTopicPages);
+  const paginatedTopics = useMemo(() => {
+    const start = (safeTopicPage - 1) * topicPageSize;
+    return sortedTopics.slice(start, start + topicPageSize);
+  }, [sortedTopics, safeTopicPage]);
 
   // Helper for top recommendations filtering & sorting
   const filteredRecs = useMemo(() => {
@@ -157,10 +165,27 @@ export default function Statistics() {
   }, [stats?.top_recommendations, recTypeFilter, recSearch, recSortBy]);
 
   const totalRecPages = Math.ceil(filteredRecs.length / recPageSize) || 1;
+  const safeRecPage = Math.min(recPage, totalRecPages);
   const paginatedRecs = useMemo(() => {
-    const start = (recPage - 1) * recPageSize;
+    const start = (safeRecPage - 1) * recPageSize;
     return filteredRecs.slice(start, start + recPageSize);
-  }, [filteredRecs, recPage]);
+  }, [filteredRecs, safeRecPage]);
+
+  const getVisiblePages = (current, total) => {
+    if (total <= 5) {
+      return Array.from({ length: total }, (_, idx) => idx + 1);
+    }
+    const pages = [1];
+    if (current > 3) pages.push('ellipsis-left');
+    const start = Math.max(2, current === total ? current - 2 : current - 1);
+    const end = Math.min(total - 1, current === 1 ? current + 2 : current + 1);
+    for (let p = start; p <= end; p += 1) {
+      pages.push(p);
+    }
+    if (current < total - 2) pages.push('ellipsis-right');
+    pages.push(total);
+    return pages;
+  };
 
   // Loading skeleton state
   if (loading && !stats) {
@@ -581,7 +606,7 @@ export default function Statistics() {
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-slate-800">Phân bố Nội dung Học tập</h2>
               <span className="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
-                42 nội dung
+                {stats.overview.total_items || 0} nội dung
               </span>
             </div>
             <p className="text-xs text-slate-400 mb-4">Cơ cấu bài học và tài liệu được biên soạn phục vụ học phần Cơ sở dữ liệu.</p>
@@ -794,11 +819,16 @@ export default function Statistics() {
           <div>
             <h2 className="text-lg font-bold text-slate-800">Hoạt động theo Chủ đề Cơ sở Dữ liệu</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Phân tích phân bố học tập và kết quả bài kiểm tra theo 9 chủ đề chuyên môn.
+              Phân tích phân bố học tập và kết quả bài kiểm tra theo {sortedTopics.length} chủ đề chuyên môn.
             </p>
           </div>
-          <div className="text-xs text-slate-500">
-            Nhấn vào tiêu đề cột để sắp xếp
+          <div className="flex items-center gap-3 text-xs text-slate-500">
+            <span>Nhấn vào tiêu đề cột để sắp xếp</span>
+            {totalTopicPages > 1 && (
+              <span className="font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 px-2.5 py-1 rounded-full">
+                Trang {safeTopicPage} / {totalTopicPages}
+              </span>
+            )}
           </div>
         </div>
 
@@ -845,19 +875,21 @@ export default function Statistics() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {sortedTopics.length === 0 ? (
+              {paginatedTopics.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="py-8 text-center text-slate-400">
                     Chưa có dữ liệu chủ đề nào.
                   </td>
                 </tr>
               ) : (
-                sortedTopics.map((topic, idx) => (
+                paginatedTopics.map((topic, idx) => {
+                  const globalTopicIdx = (safeTopicPage - 1) * topicPageSize + idx + 1;
+                  return (
                   <tr key={topic.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3.5 pr-4 font-medium text-slate-800">
                       <div className="flex items-center gap-2.5">
                         <span className="w-6 h-6 rounded-lg bg-blue-50 text-blue-700 text-xs font-semibold flex items-center justify-center shrink-0">
-                          {idx + 1}
+                          {globalTopicIdx}
                         </span>
                         <span>{topic.name}</span>
                       </div>
@@ -906,11 +938,61 @@ export default function Statistics() {
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
+
+        {/* Pagination for topics */}
+        {totalTopicPages > 1 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-100 pt-4 mt-4">
+            <span className="text-xs text-slate-500">
+              Hiển thị {((safeTopicPage - 1) * topicPageSize) + 1}–{Math.min(safeTopicPage * topicPageSize, sortedTopics.length)} trong tổng số {sortedTopics.length} chủ đề
+            </span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setTopicPage(Math.max(safeTopicPage - 1, 1))}
+                disabled={safeTopicPage === 1}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              >
+                <ChevronLeftIcon className="w-3.5 h-3.5" />
+                <span>Trước</span>
+              </button>
+              {getVisiblePages(safeTopicPage, totalTopicPages).map((pageItem) => (
+                typeof pageItem === 'number' ? (
+                  <button
+                    key={`topic-page-${pageItem}`}
+                    type="button"
+                    onClick={() => setTopicPage(pageItem)}
+                    className={`min-w-[30px] h-[30px] px-2 rounded-lg text-xs font-semibold transition-all ${
+                      safeTopicPage === pageItem
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {pageItem}
+                  </button>
+                ) : (
+                  <span key={`topic-${pageItem}`} className="px-1.5 text-xs text-slate-400 select-none">
+                    …
+                  </span>
+                )
+              ))}
+              <button
+                type="button"
+                onClick={() => setTopicPage(Math.min(safeTopicPage + 1, totalTopicPages))}
+                disabled={safeTopicPage === totalTopicPages}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              >
+                <span>Sau</span>
+                <ChevronRightIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 9. ROW: TOP RECOMMENDED ITEMS TABLE */}
@@ -994,7 +1076,7 @@ export default function Statistics() {
                 </tr>
               ) : (
                 paginatedRecs.map((item, index) => {
-                  const globalIdx = (recPage - 1) * recPageSize + index + 1;
+                  const globalIdx = (safeRecPage - 1) * recPageSize + index + 1;
                   return (
                     <tr key={item.item_id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-2 text-center text-xs font-bold text-slate-400">
@@ -1046,27 +1128,48 @@ export default function Statistics() {
 
         {/* Pagination */}
         {totalRecPages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 pt-4 mt-4">
-            <span className="text-xs text-slate-400">
-              Hiển thị {((recPage - 1) * recPageSize) + 1} - {Math.min(recPage * recPageSize, filteredRecs.length)} trong tổng số {filteredRecs.length} nội dung
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-100 pt-4 mt-4">
+            <span className="text-xs text-slate-500">
+              Hiển thị {((safeRecPage - 1) * recPageSize) + 1}–{Math.min(safeRecPage * recPageSize, filteredRecs.length)} trong tổng số {filteredRecs.length} nội dung
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <button
-                onClick={() => setRecPage(prev => Math.max(prev - 1, 1))}
-                disabled={recPage === 1}
-                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                type="button"
+                onClick={() => setRecPage(Math.max(safeRecPage - 1, 1))}
+                disabled={safeRecPage === 1}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
               >
-                <ChevronLeftIcon className="w-4 h-4" />
+                <ChevronLeftIcon className="w-3.5 h-3.5" />
+                <span>Trước</span>
               </button>
-              <span className="text-xs font-semibold text-slate-700 px-2">
-                Trang {recPage} / {totalRecPages}
-              </span>
+              {getVisiblePages(safeRecPage, totalRecPages).map((pageItem) => (
+                typeof pageItem === 'number' ? (
+                  <button
+                    key={`rec-page-${pageItem}`}
+                    type="button"
+                    onClick={() => setRecPage(pageItem)}
+                    className={`min-w-[30px] h-[30px] px-2 rounded-lg text-xs font-semibold transition-all ${
+                      safeRecPage === pageItem
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {pageItem}
+                  </button>
+                ) : (
+                  <span key={`rec-${pageItem}`} className="px-1.5 text-xs text-slate-400 select-none">
+                    …
+                  </span>
+                )
+              ))}
               <button
-                onClick={() => setRecPage(prev => Math.min(prev + 1, totalRecPages))}
-                disabled={recPage === totalRecPages}
-                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                type="button"
+                onClick={() => setRecPage(Math.min(safeRecPage + 1, totalRecPages))}
+                disabled={safeRecPage === totalRecPages}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
               >
-                <ChevronRightIcon className="w-4 h-4" />
+                <span>Sau</span>
+                <ChevronRightIcon className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>

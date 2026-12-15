@@ -3,8 +3,12 @@ from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from app.core.config import settings
 
+# Mục 32: Cấu hình Connection Pool tối ưu cho tải đồng thời cao
 engine = create_engine(
     settings.DATABASE_URL,
+    pool_size=20,
+    max_overflow=30,
+    pool_timeout=30,
     pool_pre_ping=True,
     pool_recycle=300,
     echo=False,
@@ -16,7 +20,7 @@ Base = declarative_base()
 
 
 def get_db():
-    """Dependency de inject DB session vao FastAPI endpoints."""
+    """Dependency để inject DB session vào FastAPI endpoints."""
     db = SessionLocal()
     try:
         yield db

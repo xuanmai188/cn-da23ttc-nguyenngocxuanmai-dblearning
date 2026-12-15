@@ -141,29 +141,57 @@ def get_active_students(
     db: Session = Depends(deps.get_db),
     current_admin: User = Depends(deps.get_current_active_admin)
 ) -> Any:
-    profiles = db.query(
-        User.id,
-        User.full_name,
-        User.avatar_url,
-        LearningProfile.total_items_completed,
-        LearningProfile.total_quizzes_taken,
-        LearningProfile.avg_quiz_score,
-        LearningProfile.total_study_hours
-    ).join(LearningProfile, User.id == LearningProfile.user_id) \
-     .filter(User.role == "student") \
-     .order_by(desc(LearningProfile.total_items_completed), desc(LearningProfile.total_study_hours)) \
-     .limit(limit).all()
-     
+    """
+    Bảng xếp hạng sinh viên tích cực — đồng bộ 100% tiêu chí xếp hạng
+    với Bảng xếp hạng Toàn khóa ở phía Sinh viên (/api/gamification/leaderboard):
+    total_points DESC -> badges_count DESC -> total_items_completed DESC -> avg_quiz_score DESC -> u.id ASC
+    """
+    from sqlalchemy import text
+
+    sql = text(
+        """
+        SELECT
+            u.id,
+            u.full_name,
+            u.avatar_url,
+            COALESCE(lp.total_items_completed, 0) AS completed_items,
+            COALESCE(lp.total_quizzes_taken, 0) AS quizzes_taken,
+            COALESCE(lp.avg_quiz_score, 0) AS avg_score,
+            COALESCE(lp.total_study_hours, 0) AS total_hours,
+            COALESCE(p.pts, 0) AS total_points,
+            COALESCE(b.cnt, 0) AS badges_count
+        FROM users u
+        LEFT JOIN learning_profiles lp ON lp.user_id = u.id
+        LEFT JOIN (
+            SELECT user_id, SUM(points) AS pts
+            FROM point_transactions
+            GROUP BY user_id
+        ) p ON p.user_id = u.id
+        LEFT JOIN (
+            SELECT user_id, COUNT(*) AS cnt
+            FROM user_badges
+            GROUP BY user_id
+        ) b ON b.user_id = u.id
+        WHERE u.role = 'student' AND u.is_active = 1
+        ORDER BY total_points DESC, badges_count DESC, completed_items DESC, avg_score DESC, u.id ASC
+        LIMIT :lim
+        """
+    )
+    rows = db.execute(sql, {"lim": limit}).mappings().all()
+
     return [
         {
-            "id": p.id,
-            "full_name": p.full_name,
-            "avatar_url": p.avatar_url,
-            "completed_items": p.total_items_completed,
-            "quizzes_taken": p.total_quizzes_taken,
-            "avg_score": round(p.avg_quiz_score, 1),
-            "total_hours": round(p.total_study_hours, 1)
-        } for p in profiles
+            "id": int(r["id"]),
+            "full_name": r["full_name"],
+            "avatar_url": r["avatar_url"],
+            "completed_items": int(r["completed_items"]),
+            "quizzes_taken": int(r["quizzes_taken"]),
+            "avg_score": round(float(r["avg_score"]), 1),
+            "total_hours": round(float(r["total_hours"]), 1),
+            "total_points": int(r["total_points"]),
+            "badges_count": int(r["badges_count"]),
+        }
+        for r in rows
     ]
 
 @router.get("/popular-lessons", response_model=List[PopularLesson])
@@ -211,6 +239,7 @@ def get_recent_activities(
         LearningSession.started_at
     ).join(User, LearningSession.user_id == User.id) \
      .join(LearningItem, LearningSession.item_id == LearningItem.id) \
+     .filter(User.is_active == True) \
      .order_by(desc(LearningSession.started_at)) \
      .limit(limit).all()
      

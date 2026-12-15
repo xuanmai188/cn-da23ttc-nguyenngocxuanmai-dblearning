@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { adminApi } from '../../api/adminApi';
 import OverviewTab from '../../components/admin/survey/OverviewTab';
 import QuestionsTab from '../../components/admin/survey/QuestionsTab';
@@ -60,9 +60,9 @@ export default function OnboardingStats() {
         <div className="flex gap-3">
           <button 
             onClick={() => setIsPreviewOpen(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-700 font-medium rounded-lg hover:bg-indigo-100 transition-colors border border-indigo-100"
+            className="flex items-center gap-2 px-4 py-2 bg-primary-50 text-primary-700 font-medium rounded-xl hover:bg-primary-100 transition-colors border border-primary-200 shadow-sm"
           >
-            <PlayIcon className="w-5 h-5" />
+            <PlayIcon className="w-5 h-5 text-primary-600" />
             <span>Xem trước khảo sát</span>
           </button>
         </div>
@@ -71,19 +71,19 @@ export default function OnboardingStats() {
       <div className="flex gap-6 border-b border-slate-200 mb-6">
         <button 
           onClick={() => setActiveTab('overview')} 
-          className={`pb-3 px-2 font-medium border-b-2 transition-colors ${activeTab === 'overview' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          className={`pb-3 px-2 font-medium border-b-2 transition-colors ${activeTab === 'overview' ? 'border-primary-600 text-primary-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
         >
           1. Tổng quan
         </button>
         <button 
           onClick={() => setActiveTab('questions')} 
-          className={`pb-3 px-2 font-medium border-b-2 transition-colors ${activeTab === 'questions' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          className={`pb-3 px-2 font-medium border-b-2 transition-colors ${activeTab === 'questions' ? 'border-primary-600 text-primary-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
         >
           2. Quản lý câu hỏi
         </button>
         <button 
           onClick={() => setActiveTab('results')} 
-          className={`pb-3 px-2 font-medium border-b-2 transition-colors ${activeTab === 'results' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          className={`pb-3 px-2 font-medium border-b-2 transition-colors ${activeTab === 'results' ? 'border-primary-600 text-primary-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
         >
           3. Kết quả khảo sát
         </button>

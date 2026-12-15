@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { learningApi } from '../api/learningApi';
 import { recommendationApi } from '../api/recommendationApi';
 import { useParams, useNavigate, Link } from 'react-router-dom';
@@ -6,9 +6,21 @@ import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
-import { CheckCircleIcon } from '@heroicons/react/24/solid';
+import { 
+  ArrowLeftIcon, 
+  BookOpenIcon, 
+  ClockIcon, 
+  DocumentArrowDownIcon,
+  ListBulletIcon,
+  ArrowRightIcon,
+  AcademicCapIcon,
+  PlayCircleIcon,
+  ArrowTopRightOnSquareIcon
+} from '@heroicons/react/24/outline';
+import { CheckCircleIcon as CheckCircleSolid } from '@heroicons/react/24/solid';
+import { Breadcrumbs } from '../components/common/UIComponents';
+import { getYoutubeEmbedUrl } from '../utils/youtube';
 
-// v4-polling-test
 export default function LearningItem() {
   const { itemId } = useParams();
   const navigate = useNavigate();
@@ -37,13 +49,36 @@ export default function LearningItem() {
         const sess = await learningApi.startSession(itemId);
         setSession(sess);
       } catch (err) {
-        console.error("Error fetching item", err);
+        console.error("Lỗi khi tải bài học:", err);
       } finally {
         setLoading(false);
       }
     };
     fetchItem();
   }, [itemId, navigate]);
+
+  // Compute YouTube embed URL if lesson has video_url
+  const youtubeEmbedUrl = useMemo(
+    () => getYoutubeEmbedUrl(item?.video_url),
+    [item?.video_url]
+  );
+
+  // Extract table of contents from markdown headings
+  const toc = useMemo(() => {
+    if (!item?.content_body) return [];
+    const lines = item.content_body.split('\n');
+    const headings = [];
+    lines.forEach((line) => {
+      const match = line.match(/^(#{1,3})\s+(.+)$/);
+      if (match) {
+        headings.push({
+          level: match[1].length,
+          text: match[2].trim().replace(/\*|_|`/g, ''),
+        });
+      }
+    });
+    return headings;
+  }, [item?.content_body]);
 
   const handleFinish = async () => {
     if (isCompleting) return;
@@ -54,7 +89,11 @@ export default function LearningItem() {
       }
       setIsDone(true);
       setTimeout(() => {
-        navigate('/topics/' + item.topic_id);
+        if (item?.topic_id) {
+          navigate('/topics/' + item.topic_id);
+        } else {
+          navigate('/topics');
+        }
       }, 1200);
     } catch (err) {
       console.error(err);
@@ -62,23 +101,27 @@ export default function LearningItem() {
     }
   };
 
-  if (loading) return <div className="p-8 text-center text-gray-500">Đang tải nội dung...</div>;
-    if (!item) {
+  if (loading) {
     return (
-      <div className="pt-16 max-w-md mx-auto text-center p-6">
-        <div className="bg-white rounded-2xl border border-gray-200 p-8 shadow-sm">
-          <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto mb-4">
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-          </div>
-          <h2 className="text-xl font-bold text-gray-900 mb-2">Không tìm thấy bài học</h2>
-          <p className="text-gray-500 mb-6 text-sm">Học liệu này không tồn tại hoặc đã bị gỡ bỏ.</p>
+      <div className="max-w-7xl mx-auto py-12 text-center text-slate-500 font-sans">
+        <div className="w-10 h-10 border-3 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto mb-3" />
+        <p className="font-semibold text-slate-700">Đang tải nội dung bài học lý thuyết...</p>
+      </div>
+    );
+  }
+
+  if (!item) {
+    return (
+      <div className="pt-16 max-w-md mx-auto text-center p-6 font-sans">
+        <div className="card-modern p-8 text-center">
+          <BookOpenIcon className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-slate-900 mb-2">Không tìm thấy bài học</h2>
+          <p className="text-slate-500 mb-6 text-sm">Học liệu này không tồn tại hoặc đã được chuyển sang chủ đề khác.</p>
           <button
             onClick={() => navigate('/topics')}
-            className="w-full bg-primary-600 text-white py-2.5 rounded-xl font-semibold hover:bg-primary-700 transition-colors shadow-sm"
+            className="btn-primary w-full"
           >
-            Quay lại danh mục chủ đề
+            Quay lại danh sách chủ đề
           </button>
         </div>
       </div>
@@ -86,76 +129,235 @@ export default function LearningItem() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto pt-6 pb-12">
-      <Link to={"/topics/" + item.topic_id} className="text-primary-600 hover:underline mb-4 inline-block">&larr; Quay lại danh sách</Link>
-      
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 md:p-12">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 pb-6 border-b border-gray-100">
-          <h1 className="text-3xl font-bold text-gray-900 mb-4 md:mb-0">{item.title}</h1>
-          <span className="text-sm px-4 py-1.5 bg-blue-50 text-blue-700 rounded-full font-medium whitespace-nowrap">
-            {item.content_type === 'document' ? 'Lý thuyết' : 'Thực hành'}
-          </span>
-        </div>
-        
-        <div className="prose prose-lg prose-blue max-w-none text-gray-700 mb-10">
-          {item.content_body ? (
-             <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, rehypeSanitize]}>{item.content_body}</ReactMarkdown>
-          ) : (
-            <div className="bg-gray-50 p-8 rounded-xl border border-gray-100 flex flex-col items-center justify-center min-h-[200px]">
-              <p className="text-gray-500">Nội dung bài học đang được biên soạn.</p>
+    <div className="space-y-6 pb-20 font-sans">
+      {/* Breadcrumbs */}
+      <Breadcrumbs
+        items={[
+          { label: 'Bảng điều khiển', href: '/dashboard' },
+          { label: 'Chủ đề', href: '/topics' },
+          { label: item.topic?.name || 'Chi tiết chủ đề', href: item.topic_id ? `/topics/${item.topic_id}` : '/topics' },
+          { label: item.title },
+        ]}
+      />
+
+      {/* Main 3-Column Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Column: Table of Contents & Navigation (Desktop 3 cols) */}
+        <aside className="lg:col-span-3 space-y-4 lg:sticky lg:top-4 order-2 lg:order-1">
+          <div className="card-modern p-5 bg-white">
+            <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-100 text-slate-900 font-bold text-sm">
+              <ListBulletIcon className="w-4 h-4 text-primary-600" />
+              <span>Mục lục bài học</span>
             </div>
-          )}
-        </div>
-        
-        {/* Nguồn tham khảo (Tài liệu gốc) */}
-        {item.content_url && (
-          <div className="bg-blue-50/50 border border-blue-100 rounded-xl p-6 mb-10">
-            <div className="flex items-start">
-              <div className="flex-shrink-0 mt-1">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                </svg>
-              </div>
-              <div className="ml-4 flex-1">
-                <h3 className="text-lg font-bold text-gray-900 mb-1">Tài liệu tham khảo chuyên sâu</h3>
-                <p className="text-gray-600 mb-4 text-sm">
-                  Bạn muốn tìm hiểu cặn kẽ và chuyên sâu hơn? Dưới đây là tài liệu PDF gốc được cung cấp cho bài học này.
-                </p>
-                <a 
-                  href={"http://localhost:8000" + item.content_url} 
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center justify-center bg-white border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg font-medium hover:bg-gray-50 hover:text-blue-600 transition-colors shadow-sm"
-                >
-                  Tải/Xem tài liệu gốc
-                </a>
-              </div>
+
+            {toc.length > 0 ? (
+              <nav className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                {toc.map((heading, i) => (
+                  <div
+                    key={i}
+                    className={`text-xs text-slate-600 hover:text-primary-600 py-1 transition-colors leading-relaxed ${
+                      heading.level === 1 ? 'font-bold text-slate-800' : heading.level === 2 ? 'pl-2.5 font-medium' : 'pl-5 text-slate-400'
+                    }`}
+                  >
+                    • {heading.text}
+                  </div>
+                ))}
+              </nav>
+            ) : (
+              <p className="text-xs text-slate-400 italic">
+                Bài học gồm toàn bộ lý thuyết và ví dụ thực hành liền mạch bên dưới.
+              </p>
+            )}
+
+            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+              <span>Trạng thái phiên học:</span>
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Đang học
+              </span>
             </div>
           </div>
-        )}
-        
-        <div className="pt-6 border-t border-gray-100 flex justify-end">
-          <button
-            onClick={handleFinish}
-            disabled={isCompleting}
-            className={`inline-flex items-center px-8 py-3 rounded-xl font-semibold transition-all shadow-sm ${
-              isDone
-                ? 'bg-green-500 text-white cursor-not-allowed'
-                : 'bg-primary-600 text-white hover:bg-primary-700 shadow-primary-600/30'
-            }`}
+
+          <Link
+            to={item.topic_id ? `/topics/${item.topic_id}` : '/topics'}
+            className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-primary-600 p-2 transition-colors"
           >
-            {isDone ? (
-              <>
-                <CheckCircleIcon className="h-5 w-5 mr-2" />
-                Đã hoàn thành!
-              </>
-            ) : isCompleting ? (
-              'Đang lưu...'
-            ) : (
-              'Hoàn thành bài học →'
+            <ArrowLeftIcon className="w-3.5 h-3.5" />
+            <span>Quay lại chủ đề học tập</span>
+          </Link>
+        </aside>
+
+        {/* Middle Column: Lesson Content (Desktop 6 cols) */}
+        <div className="lg:col-span-6 space-y-6 order-1 lg:order-2">
+          <article className="card-modern p-6 sm:p-10 bg-white shadow-xs">
+            {/* Header info */}
+            <div className="pb-6 mb-6 border-b border-slate-100">
+              <div className="flex items-center gap-2 mb-2 flex-wrap">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 border border-primary-100">
+                  <BookOpenIcon className="w-3.5 h-3.5" /> Bài học lý thuyết
+                </span>
+                {youtubeEmbedUrl && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
+                    <PlayCircleIcon className="w-3.5 h-3.5" /> Có video hướng dẫn
+                  </span>
+                )}
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                  item.difficulty === 'advanced'
+                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                    : item.difficulty === 'intermediate'
+                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                }`}>
+                  {item.difficulty === 'advanced' ? 'Nâng cao' : item.difficulty === 'intermediate' ? 'Trung cấp' : 'Cơ bản'}
+                </span>
+                <span className="text-xs text-slate-400 font-medium flex items-center gap-1 ml-auto">
+                  <ClockIcon className="w-3.5 h-3.5" />
+                  Ước tính: ~{item.estimated_minutes || 15} phút
+                </span>
+              </div>
+
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-snug">
+                {item.title}
+              </h1>
+              {item.description && (
+                <p className="text-sm text-slate-500 mt-2 leading-relaxed">
+                  {item.description}
+                </p>
+              )}
+            </div>
+
+            {/* Embedded YouTube Instructional Video */}
+            {youtubeEmbedUrl && (
+              <div className="mb-8 rounded-2xl overflow-hidden border border-primary-200/80 bg-primary-50/40 shadow-xs">
+                <div className="px-4 py-3 bg-primary-50/90 border-b border-primary-100 flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-primary-600 text-white flex items-center justify-center shrink-0">
+                      <PlayCircleIcon className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold text-slate-900 leading-tight">
+                        Video hướng dẫn bài học
+                      </h2>
+                      <p className="text-xs text-slate-500 truncate">
+                        Xem trực tiếp bài giảng tiếng Việt minh họa cho nội dung bên dưới
+                      </p>
+                    </div>
+                  </div>
+                  <a
+                    href={item.video_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-primary-700 hover:text-primary-800 bg-white px-2.5 py-1.5 rounded-lg border border-primary-200 hover:border-primary-300 transition-colors shrink-0"
+                  >
+                    <span>Mở trên YouTube</span>
+                    <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+                <div className="aspect-video w-full bg-slate-900">
+                  <iframe
+                    src={youtubeEmbedUrl}
+                    title={`Video hướng dẫn: ${item.title}`}
+                    className="w-full h-full border-0"
+                    loading="lazy"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                  />
+                </div>
+              </div>
             )}
-          </button>
+
+            {/* Markdown Content */}
+            <div className="prose prose-slate prose-headings:font-bold prose-headings:text-slate-900 prose-p:leading-relaxed prose-p:text-slate-700 prose-code:text-primary-700 prose-code:bg-primary-50/80 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:font-mono prose-code:before:content-none prose-code:after:content-none prose-pre:bg-slate-900 prose-pre:text-slate-100 prose-table:border prose-table:border-slate-200 prose-th:bg-slate-50 prose-th:p-2.5 prose-td:p-2.5 max-w-none text-sm sm:text-base">
+              {item.content_body ? (
+                <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, rehypeSanitize]}>
+                  {item.content_body}
+                </ReactMarkdown>
+              ) : (
+                <div className="py-12 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                  <p>Nội dung bài học đang được hoàn thiện.</p>
+                </div>
+              )}
+            </div>
+
+            {/* Attached Reference File */}
+            {item.content_url && (
+              <div className="mt-8 p-5 rounded-2xl bg-primary-50/70 border border-primary-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white text-primary-600 flex items-center justify-center shrink-0 border border-primary-200 shadow-xs">
+                    <DocumentArrowDownIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900">Tài liệu tham khảo đính kèm</h4>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Xem hoặc tải tài liệu gốc môn Cơ sở dữ liệu để tìm hiểu chi tiết hơn.
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href={"http://localhost:8000" + item.content_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn-secondary text-xs shrink-0 w-full sm:w-auto"
+                >
+                  Mở tài liệu PDF
+                </a>
+              </div>
+            )}
+          </article>
         </div>
+
+        {/* Right Column: Progress & Completion Action (Desktop 3 cols) */}
+        <aside className="lg:col-span-3 space-y-4 lg:sticky lg:top-4 order-3">
+          <div className="card-modern p-5 bg-white space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <AcademicCapIcon className="w-4 h-4 text-primary-600" />
+              <span>Tiến độ học tập</span>
+            </h3>
+
+            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100 space-y-2 text-xs">
+              <div className="flex justify-between font-semibold">
+                <span className="text-slate-500">Trạng thái:</span>
+                <span className={isDone ? 'text-emerald-700' : 'text-primary-700'}>
+                  {isDone ? 'Đã hoàn thành' : 'Đang nghiên cứu'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Mức độ:</span>
+                <span className="font-semibold text-slate-800 uppercase">
+                  {item.difficulty || 'Cơ bản'}
+                </span>
+              </div>
+            </div>
+
+            <button
+              onClick={handleFinish}
+              disabled={isCompleting || isDone}
+              className={`w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer shadow-md ${
+                isDone
+                  ? 'bg-emerald-600 text-white cursor-default shadow-emerald-600/20'
+                  : 'bg-primary-600 hover:bg-primary-700 text-white shadow-primary-600/20 hover:-translate-y-0.5'
+              }`}
+            >
+              {isDone ? (
+                <>
+                  <CheckCircleSolid className="w-5 h-5 text-white" />
+                  <span>Đã ghi nhận hoàn thành!</span>
+                </>
+              ) : isCompleting ? (
+                <>
+                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                  <span>Đang lưu tiến độ...</span>
+                </>
+              ) : (
+                <>
+                  <span>Đánh dấu hoàn thành</span>
+                  <ArrowRightIcon className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </div>
+        </aside>
       </div>
     </div>
   );

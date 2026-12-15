@@ -2,62 +2,63 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ArrowRightIcon,
-  BookOpenIcon,
-  RectangleStackIcon,
-  ClipboardDocumentCheckIcon,
   SparklesIcon,
+  ShieldCheckIcon
 } from '@heroicons/react/24/outline';
 import { scrollToSection } from './LandingCommon';
 
-/** Hình minh họa giao diện học tập (chỉ là hình vẽ minh họa, không chứa số liệu thật). */
-function HeroIllustration() {
-  const items = [
-    { icon: BookOpenIcon, tag: 'Tài liệu', title: 'Mô hình thực thể – liên kết', tone: 'bg-primary-50 text-primary-700' },
-    { icon: RectangleStackIcon, tag: 'Flashcard', title: 'Khái niệm khóa chính, khóa ngoại', tone: 'bg-sky-50 text-sky-700' },
-    { icon: ClipboardDocumentCheckIcon, tag: 'Bài kiểm tra', title: 'Câu hỏi trắc nghiệm về SQL', tone: 'bg-indigo-50 text-indigo-700' },
-  ];
-
+/**
+ * Hình ảnh đồ họa quảng cáo 3D cho website DB Learning.
+ * Trực quan, hiện đại, mang phong cách Bright Blue công nghệ cao,
+ * thể hiện các khối cơ sở dữ liệu quan hệ và lộ trình học tập thông minh.
+ */
+function HeroPromoBanner() {
   return (
-    <div className="relative mx-auto w-full max-w-md lg:max-w-none">
-      <div className="absolute -inset-4 -z-10 rounded-[2rem] bg-gradient-to-tr from-primary-200/60 via-sky-100/60 to-transparent blur-2xl" />
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl shadow-primary-900/10">
-        {/* Thanh tiêu đề cửa sổ */}
-        <div className="flex items-center gap-1.5 border-b border-slate-100 bg-slate-50 px-4 py-3">
-          <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
-          <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
-          <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
-          <span className="ml-3 text-xs font-medium text-slate-400">Giao diện học tập (minh họa)</span>
+    <div className="relative mx-auto w-full max-w-lg lg:max-w-none">
+      {/* Vầng sáng nền thẩm mỹ */}
+      <div className="absolute -inset-4 -z-10 rounded-[2.5rem] bg-gradient-to-tr from-primary-200/50 via-sky-100/40 to-transparent blur-2xl" />
+
+      {/* Thẻ bay (Floating Pill) phía trên bên trái */}
+      <motion.div
+        initial={{ y: -8, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ delay: 0.25, duration: 0.4 }}
+        className="absolute -top-4 -left-3 z-20 hidden sm:flex items-center gap-2 rounded-2xl bg-white/95 px-3.5 py-2 shadow-lg shadow-primary-950/5 border border-primary-100/80 backdrop-blur-md"
+      >
+        <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-primary-100 text-primary-700">
+          <SparklesIcon className="h-4 w-4" />
+        </span>
+        <div className="text-left">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Học tập thông minh</p>
+          <p className="text-xs font-bold text-slate-800">Lộ trình thích ứng theo năng lực</p>
         </div>
+      </motion.div>
 
-        <div className="space-y-4 p-5">
-          <div className="flex items-center gap-2">
-            <SparklesIcon className="h-5 w-5 text-primary-600" />
-            <h3 className="text-sm font-bold text-slate-800">Gợi ý cho bạn</h3>
-          </div>
+      {/* Thẻ bay (Floating Pill) phía dưới bên phải */}
+      <motion.div
+        initial={{ y: 8, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ delay: 0.35, duration: 0.4 }}
+        className="absolute -bottom-4 -right-3 z-20 hidden sm:flex items-center gap-2 rounded-2xl bg-white/95 px-3.5 py-2 shadow-lg shadow-primary-950/5 border border-emerald-100/80 backdrop-blur-md"
+      >
+        <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+          <ShieldCheckIcon className="h-4 w-4" />
+        </span>
+        <div className="text-left">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Nội dung học tập</p>
+          <p className="text-xs font-bold text-slate-800">Chủ đề mở rộng • Lý thuyết • Quiz • Flashcard</p>
+        </div>
+      </motion.div>
 
-          <ul className="space-y-3">
-            {items.map(({ icon: Icon, tag, title, tone }, i) => (
-              <motion.li
-                key={title}
-                initial={{ opacity: 0, x: 16 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.25 + i * 0.12 }}
-                className="flex items-center gap-3 rounded-xl border border-slate-100 p-3 transition-shadow hover:shadow-md"
-              >
-                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${tone}`}>
-                  <Icon className="h-5 w-5" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{tag}</p>
-                  <p className="truncate text-sm font-semibold text-slate-800">{title}</p>
-                </div>
-              </motion.li>
-            ))}
-          </ul>
-
-          <div className="rounded-xl bg-primary-50 px-4 py-3 text-xs leading-relaxed text-primary-800">
-            Nội dung được sắp xếp theo mức độ phù hợp với hồ sơ và tiến độ học tập của từng người học.
-          </div>
+      {/* Khung ảnh quảng cáo chính */}
+      <div className="group overflow-hidden rounded-3xl border border-slate-200/90 bg-white p-2 shadow-2xl shadow-primary-950/10 transition-all hover:border-primary-300">
+        <div className="overflow-hidden rounded-2xl bg-slate-50">
+          <img
+            src="/hero-banner.jpg"
+            alt="Quảng cáo hệ thống học tập Cơ sở dữ liệu DB Learning"
+            className="w-full h-auto object-cover transform transition-transform duration-700 group-hover:scale-[1.03]"
+            loading="eager"
+          />
         </div>
       </div>
     </div>
@@ -109,6 +110,22 @@ export default function HeroSection({ user }) {
               Tìm hiểu hệ thống
             </button>
           </div>
+
+          {/* 3 điểm nổi bật nhanh */}
+          <div className="mt-10 pt-8 border-t border-slate-200/80 grid grid-cols-3 gap-4 text-left">
+            <div>
+              <p className="text-xl sm:text-2xl font-extrabold text-primary-600">Cá nhân hóa</p>
+              <p className="text-xs text-slate-500 font-medium mt-0.5">Lộ trình theo năng lực</p>
+            </div>
+            <div>
+              <p className="text-xl sm:text-2xl font-extrabold text-primary-600">3 trong 1</p>
+              <p className="text-xs text-slate-500 font-medium mt-0.5">Lý thuyết • Quiz • Flashcard</p>
+            </div>
+            <div>
+              <p className="text-xl sm:text-2xl font-extrabold text-primary-600">Mở rộng</p>
+              <p className="text-xs text-slate-500 font-medium mt-0.5">Chủ đề cập nhật liên tục</p>
+            </div>
+          </div>
         </motion.div>
 
         <motion.div
@@ -117,7 +134,7 @@ export default function HeroSection({ user }) {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.1 }}
         >
-          <HeroIllustration />
+          <HeroPromoBanner />
         </motion.div>
       </div>
     </section>

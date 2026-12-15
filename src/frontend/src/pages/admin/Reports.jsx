@@ -24,7 +24,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
-  AreaChart, Area, Legend, Cell
+  AreaChart, Area, Cell
 } from 'recharts';
 
 export default function Reports() {

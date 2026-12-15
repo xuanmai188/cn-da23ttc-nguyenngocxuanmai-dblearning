@@ -170,7 +170,7 @@ export default function UserManagement() {
         </div>
         <button 
           onClick={handleOpenAddModal}
-          className="flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 shadow-sm transition-colors"
+          className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-xl text-sm font-medium hover:bg-primary-700 shadow-sm shadow-primary-600/25 active:scale-[0.98] transition-all"
         >
           <PlusIcon className="w-5 h-5" />
           Thêm người dùng
@@ -192,7 +192,7 @@ export default function UserManagement() {
         <button
           onClick={() => { setActiveTab('student'); setPage(1); }}
           className={`pb-3 text-sm font-semibold transition-colors ${
-            activeTab === 'student' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-slate-500 hover:text-slate-700'
+            activeTab === 'student' ? 'border-b-2 border-primary-600 text-primary-600' : 'text-slate-500 hover:text-slate-700'
           }`}
         >
           Danh sách Sinh viên

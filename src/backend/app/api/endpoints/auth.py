@@ -5,16 +5,17 @@ import secrets
 import logging
 import threading
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core import security
+from app.core.cache import mark_jti_revoked
 from app.core.config import settings
 from app.api import deps
 from app.core.rate_limit import rate_limit, clear_rate_limits
-from app.models.models import User, LearningProfile, LearningSession, QuizResult
+from app.models.models import User, LearningProfile, LearningSession, QuizResult, UserSession
 from app.schemas.user import (
     UserCreate, User as UserSchema, Token, 
     ForgotPasswordRequest, ResetPasswordRequest, UserUpdate,
@@ -71,6 +72,7 @@ def register(
 @router.post("/login", response_model=Token,
              dependencies=[Depends(rate_limit("login", 60, 60))])
 def login(
+    request: Request,
     db: Session = Depends(deps.get_db),
     form_data: OAuth2PasswordRequestForm = Depends()
 ):
@@ -133,9 +135,29 @@ def login(
         _failed_login_attempts.pop(user.id, None)
 
     access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    session_jti = uuid.uuid4().hex
     access_token = security.create_access_token(
-        data={"sub": str(user.id)}, expires_delta=access_token_expires
+        data={"sub": str(user.id), "jti": session_jti}, expires_delta=access_token_expires
     )
+
+    # Mục 34: Lưu phiên đăng nhập vào bảng user_sessions
+    try:
+        forwarded = request.headers.get("x-forwarded-for")
+        client_ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else None)
+        ua = (request.headers.get("user-agent") or "")[:250]
+        db.add(
+            UserSession(
+                user_id=user.id,
+                jti=session_jti,
+                ip_address=client_ip,
+                user_agent=ua,
+                is_revoked=False,
+                expires_at=datetime.utcnow() + access_token_expires,
+            )
+        )
+        db.commit()
+    except Exception as e:
+        logger.warning(f"Không thể lưu phiên đăng nhập cho user {user.id}: {e}")
 
     # Ghi nhận ngày đăng nhập vào active_dates nếu đã có lịch sử học tập
     try:
@@ -263,9 +285,29 @@ def login_google(
         db.commit()
 
     access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    session_jti = uuid.uuid4().hex
     access_token = security.create_access_token(
-        data={"sub": str(user.id)}, expires_delta=access_token_expires
+        data={"sub": str(user.id), "jti": session_jti}, expires_delta=access_token_expires
     )
+
+    # Mục 34: Lưu phiên đăng nhập vào bảng user_sessions
+    try:
+        forwarded = request.headers.get("x-forwarded-for")
+        client_ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else None)
+        ua = (request.headers.get("user-agent") or "")[:250]
+        db.add(
+            UserSession(
+                user_id=user.id,
+                jti=session_jti,
+                ip_address=client_ip,
+                user_agent=ua,
+                is_revoked=False,
+                expires_at=datetime.utcnow() + access_token_expires,
+            )
+        )
+        db.commit()
+    except Exception as e:
+        logger.warning(f"Không thể lưu phiên đăng nhập cho user {user.id}: {e}")
 
     # Ghi nhận ngày đăng nhập vào active_dates nếu đã có lịch sử học tập
     try:
@@ -466,3 +508,103 @@ def delete_avatar(
     db.commit()
     db.refresh(current_user)
     return current_user
+
+
+# --- SESSION MANAGEMENT ENDPOINTS (Nhóm 5 - Mục 34) ---
+
+@router.post("/logout")
+def logout_current_session(
+    token: str = Depends(deps.oauth2_scheme),
+    current_user: User = Depends(deps.get_current_active_user),
+    db: Session = Depends(deps.get_db),
+):
+    """Đăng xuất và thu hồi token phiên hiện tại."""
+    payload = security.decode_token(token)
+    jti = payload.get("jti")
+    if jti:
+        mark_jti_revoked(jti, ttl_seconds=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
+        sess = db.query(UserSession).filter(UserSession.jti == jti, UserSession.user_id == current_user.id).first()
+        if sess:
+            sess.is_revoked = True
+            sess.revoked_at = datetime.utcnow()
+            db.commit()
+    return {"ok": True, "message": "Đã đăng xuất và thu hồi phiên hiện tại"}
+
+
+@router.get("/sessions")
+def list_my_sessions(
+    token: str = Depends(deps.oauth2_scheme),
+    current_user: User = Depends(deps.get_current_active_user),
+    db: Session = Depends(deps.get_db),
+):
+    """Liệt kê các phiên đăng nhập đang hoạt động của tài khoản."""
+    payload = security.decode_token(token)
+    current_jti = payload.get("jti")
+    now = datetime.utcnow()
+    sessions = (
+        db.query(UserSession)
+        .filter(
+            UserSession.user_id == current_user.id,
+            UserSession.is_revoked == False,
+            UserSession.expires_at > now,
+        )
+        .order_by(UserSession.created_at.desc())
+        .limit(20)
+        .all()
+    )
+    return [
+        {
+            "id": s.id,
+            "ip_address": s.ip_address,
+            "user_agent": s.user_agent,
+            "created_at": s.created_at,
+            "expires_at": s.expires_at,
+            "is_current": s.jti == current_jti,
+        }
+        for s in sessions
+    ]
+
+
+@router.post("/sessions/{session_id}/revoke")
+def revoke_session(
+    session_id: int,
+    current_user: User = Depends(deps.get_current_active_user),
+    db: Session = Depends(deps.get_db),
+):
+    """Thu hồi 1 phiên đăng nhập từ xa."""
+    sess = (
+        db.query(UserSession)
+        .filter(UserSession.id == session_id, UserSession.user_id == current_user.id)
+        .first()
+    )
+    if not sess:
+        raise HTTPException(status_code=404, detail="Phiên đăng nhập không tồn tại")
+    sess.is_revoked = True
+    sess.revoked_at = datetime.utcnow()
+    mark_jti_revoked(sess.jti, ttl_seconds=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/sessions/revoke-all")
+def revoke_other_sessions(
+    token: str = Depends(deps.oauth2_scheme),
+    current_user: User = Depends(deps.get_current_active_user),
+    db: Session = Depends(deps.get_db),
+):
+    """Đăng xuất tất cả các thiết bị khác, chỉ giữ lại phiên hiện tại."""
+    payload = security.decode_token(token)
+    current_jti = payload.get("jti")
+    q = db.query(UserSession).filter(
+        UserSession.user_id == current_user.id,
+        UserSession.is_revoked == False,
+    )
+    if current_jti:
+        q = q.filter(UserSession.jti != current_jti)
+    sessions_to_revoke = q.all()
+    for s in sessions_to_revoke:
+        s.is_revoked = True
+        s.revoked_at = datetime.utcnow()
+        mark_jti_revoked(s.jti, ttl_seconds=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
+    db.commit()
+    return {"ok": True, "revoked_count": len(sessions_to_revoke)}

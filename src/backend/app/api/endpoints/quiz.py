@@ -11,16 +11,18 @@ from app.models.models import Quiz, Question, QuizResult, User, Flashcard, Flash
 from app.schemas.quiz import Quiz as QuizSchema, QuizSubmission, QuizResult as QuizResultSchema, QuizResultWithDetails, Flashcard as FlashcardSchema, FlashcardLogCreate
 from app.ml.profile_builder import update_user_profile
 from app.ml.recommender import generate_recommendations
+from app.services.gamification_service import sync_user_gamification
 import logging
 
 logger = logging.getLogger(__name__)
 
 def run_quiz_profile_and_rec_update(user_id: int):
-    """Cập nhật Profile và sinh lại gợi ý học tập sau khi làm Quiz."""
+    """Cập nhật Profile, sinh lại gợi ý học tập và cộng điểm thưởng sau khi làm Quiz."""
     db = next(deps.get_db())
     try:
         update_user_profile(db, user_id)
         generate_recommendations(db, user_id)
+        sync_user_gamification(db, user_id)
     except Exception as e:
         logger.error(f"Error updating profile/recs for user {user_id}: {e}")
     finally:

@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { adminApi } from '../api/adminApi';
+import { formatDistanceToNow } from 'date-fns';
+import { vi } from 'date-fns/locale';
 import { 
   ChartBarIcon, 
   UsersIcon, 
@@ -10,12 +13,12 @@ import {
   XMarkIcon,
   AcademicCapIcon,
   ChevronDownIcon,
-  SparklesIcon,
   ClipboardDocumentCheckIcon,
   DocumentChartBarIcon,
+  ShieldExclamationIcon,
   Cog6ToothIcon,
-  MagnifyingGlassIcon,
-  BellIcon
+  BellIcon,
+  CheckCircleIcon
 } from '@heroicons/react/24/outline';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -27,6 +30,7 @@ export default function AdminLayout({ children }) {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
+  const [isContentMenuOpen, setIsContentMenuOpen] = useState(false);
 
   useEffect(() => {
     fetchNotifications();
@@ -35,10 +39,10 @@ export default function AdminLayout({ children }) {
   const fetchNotifications = async () => {
     try {
       const data = await adminApi.getNotifications();
-      setNotifications(data.notifications);
+      setNotifications(data.notifications || []);
       setUnreadCount(data.unreadCount || data.unread_count || 0);
     } catch (error) {
-      console.error('Failed to fetch notifications');
+      console.error('Lỗi khi tải thông báo quản trị:', error);
     }
   };
 
@@ -46,9 +50,9 @@ export default function AdminLayout({ children }) {
     try {
       await adminApi.markAllNotificationsRead();
       setUnreadCount(0);
-      setNotifications(notifications.map(n => ({...n, is_read: true})));
+      setNotifications(notifications.map(n => ({ ...n, is_read: true })));
     } catch (error) {
-      console.error(error);
+      console.error('Lỗi khi đánh dấu đã đọc tất cả:', error);
     }
   };
 
@@ -57,17 +61,18 @@ export default function AdminLayout({ children }) {
     try {
       await adminApi.markNotificationRead(id);
       setUnreadCount(prev => Math.max(0, prev - 1));
-      setNotifications(notifications.map(n => n.id === id ? {...n, is_read: true} : n));
-    } catch (error) {}
+      setNotifications(notifications.map(n => n.id === id ? { ...n, is_read: true } : n));
+    } catch (error) {
+      console.error('Lỗi khi đánh dấu đã đọc thông báo:', error);
+    }
   };
-  const [isContentMenuOpen, setIsContentMenuOpen] = useState(false);
 
-  // Auto expand content menu if we are in a content route
+  // Tự động mở menu nội dung nếu đang xem trang content
   useEffect(() => {
     if (location.pathname.startsWith('/admin/content')) {
       setIsContentMenuOpen(true);
     }
-  }, [location]);
+  }, [location.pathname]);
 
   const navigation = [
     { name: 'Tổng quan', href: '/admin/dashboard', icon: ChartBarIcon },
@@ -79,16 +84,17 @@ export default function AdminLayout({ children }) {
       isOpen: isContentMenuOpen,
       setIsOpen: setIsContentMenuOpen,
       children: [
-        { name: 'Chủ đề', href: '/admin/content?tab=topics' },
-        { name: 'Bài học', href: '/admin/content?tab=items' },
-        { name: 'Quiz', href: '/admin/content?tab=quiz' },
-        { name: 'Flashcard', href: '/admin/content?tab=flashcards' },
-
+        { name: 'Chủ đề học tập', href: '/admin/content?tab=topics' },
+        { name: 'Bài học lý thuyết', href: '/admin/content?tab=items' },
+        { name: 'Thẻ ghi nhớ Flashcard', href: '/admin/content?tab=flashcards' },
+        { name: 'Bài kiểm tra Quiz', href: '/admin/content?tab=quiz' },
       ]
     },
-    { name: 'Thống kê', href: '/admin/statistics', icon: ChartBarIcon },
     { name: 'Khảo sát đầu vào', href: '/admin/onboarding', icon: ClipboardDocumentCheckIcon },
-    { name: 'Báo cáo', href: '/admin/reports', icon: DocumentChartBarIcon },
+    { name: 'Thống kê đào tạo', href: '/admin/statistics', icon: ChartBarIcon },
+    { name: 'Báo cáo học vụ', href: '/admin/reports', icon: DocumentChartBarIcon },
+    { name: 'Kiểm duyệt cộng đồng', href: '/admin/moderation', icon: ShieldExclamationIcon },
+    { name: 'Cài đặt quản trị', href: '/admin/settings', icon: Cog6ToothIcon },
   ];
 
   const handleLogout = () => {
@@ -97,7 +103,7 @@ export default function AdminLayout({ children }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex font-sans text-slate-900">
+    <div className="min-h-screen bg-[#F7FAFE] flex font-sans text-slate-800">
       {/* Mobile sidebar overlay */}
       <AnimatePresence>
         {isSidebarOpen && (
@@ -106,94 +112,87 @@ export default function AdminLayout({ children }) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setIsSidebarOpen(false)}
-            className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm lg:hidden"
+            className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs lg:hidden"
           />
         )}
       </AnimatePresence>
 
-      {/* Sidebar */}
-      <div
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#0F172A] text-white flex flex-col transition-transform duration-300 lg:translate-x-0 lg:static lg:flex-shrink-0 shadow-xl ${
+      {/* Sidebar Admin */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-72 bg-white border-r border-[#E2EAF4] flex flex-col transition-transform duration-300 lg:translate-x-0 lg:static lg:shrink-0 shadow-xs ${
           isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* Logo area */}
-        <div className="h-16 flex items-center px-6 border-b border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center shadow-lg shadow-blue-500/30">
-              <AcademicCapIcon className="w-5 h-5 text-white" />
+        {/* Header Logo */}
+        <div className="h-18 flex items-center justify-between px-6 border-b border-[#E2EAF4]">
+          <Link to="/admin/dashboard" className="flex items-center gap-3 group">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-primary-700 to-primary-500 flex items-center justify-center text-white shadow-md shadow-primary-500/20 group-hover:scale-105 transition-transform">
+              <AcademicCapIcon className="w-6 h-6" />
             </div>
-            <div className="flex flex-col">
-              <span className="text-lg font-bold tracking-tight leading-tight">DB Learning</span>
-              <span className="text-[10px] text-slate-400 font-medium">Học đúng - Tiến xa hơn</span>
+            <div>
+              <span className="text-lg font-bold text-slate-900 tracking-tight block">DB Learning</span>
+              <span className="text-[11px] font-semibold text-primary-600 uppercase tracking-wider block -mt-1">Cổng Quản Trị</span>
             </div>
-          </div>
+          </Link>
           <button 
             onClick={() => setIsSidebarOpen(false)}
-            className="ml-auto lg:hidden p-1 text-slate-400 hover:text-white transition-colors"
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+            aria-label="Đóng menu"
           >
-            <XMarkIcon className="w-6 h-6" />
+            <XMarkIcon className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Navigation */}
-        <div className="flex-1 px-3 py-6 space-y-1 overflow-y-auto custom-scrollbar">
+        {/* Navigation Menu */}
+        <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto" aria-label="Menu quản trị viên">
+          <p className="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Hệ thống & Dữ liệu
+          </p>
           {navigation.map((item) => {
             if (item.isGroup) {
               const isGroupActive = location.pathname.startsWith('/admin/content');
               return (
-                <div key={item.name} className="mb-1">
+                <div key={item.name} className="space-y-1">
                   <button
                     onClick={() => item.setIsOpen(!item.isOpen)}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
-                      isGroupActive && !item.isOpen
-                        ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20' 
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    className={`flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+                      isGroupActive 
+                        ? 'bg-primary-50 text-primary-700' 
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <item.icon className={`w-5 h-5 ${isGroupActive && !item.isOpen ? 'text-white' : 'text-slate-400'}`} />
-                      {item.name}
+                      <item.icon className={`w-5 h-5 ${isGroupActive ? 'text-primary-600' : 'text-slate-400'}`} />
+                      <span>{item.name}</span>
                     </div>
                     <ChevronDownIcon className={`w-4 h-4 transition-transform duration-200 ${item.isOpen ? 'rotate-180' : ''}`} />
                   </button>
-                  
+
                   <AnimatePresence>
                     {item.isOpen && (
                       <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        className="overflow-hidden"
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="pl-11 pr-2 space-y-1 overflow-hidden"
                       >
-                        <div className="pt-1 pb-2 space-y-1">
-                          {item.children.map((child) => {
-                            const isChildActive = location.pathname === '/admin/content' && location.search.includes(child.href.split('?')[1]);
-                            // If no search params and we are on /admin/content, default to topics
-                            const isDefaultActive = location.pathname === '/admin/content' && location.search === '' && child.href.includes('topics');
-                            const isActive = isChildActive || isDefaultActive;
-                            
-                            return (
-                              <Link
-                                key={child.name}
-                                to={child.href}
-                                className={`flex items-center gap-3 pl-11 pr-3 py-2 rounded-lg text-sm font-medium transition-colors relative ${
-                                  isActive 
-                                    ? 'text-white bg-slate-800/50' 
-                                    : 'text-slate-400 hover:text-white hover:bg-slate-800/30'
-                                }`}
-                              >
-                                {isActive && (
-                                  <div className="absolute left-4 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-blue-500" />
-                                )}
-                                {!isActive && (
-                                  <div className="absolute left-4 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full border border-slate-500" />
-                                )}
-                                {child.name}
-                              </Link>
-                            );
-                          })}
-                        </div>
+                        {item.children.map((subItem) => {
+                          const isSubActive = location.pathname + location.search === subItem.href;
+                          return (
+                            <Link
+                              key={subItem.name}
+                              to={subItem.href}
+                              onClick={() => setIsSidebarOpen(false)}
+                              className={`block px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                                isSubActive
+                                  ? 'text-primary-700 bg-primary-100/60 font-bold'
+                                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+                              }`}
+                            >
+                              {subItem.name}
+                            </Link>
+                          );
+                        })}
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -206,130 +205,157 @@ export default function AdminLayout({ children }) {
               <Link
                 key={item.name}
                 to={item.href}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 mb-1 ${
+                onClick={() => setIsSidebarOpen(false)}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all relative ${
                   isActive 
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20' 
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-primary-50 text-primary-700 shadow-xs' 
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
-                <item.icon className={`w-5 h-5 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-                {item.name}
+                {isActive && (
+                  <span className="absolute left-0 top-2 bottom-2 w-1 bg-primary-600 rounded-r-full" />
+                )}
+                <item.icon className={`w-5 h-5 transition-colors ${isActive ? 'text-primary-600' : 'text-slate-400'}`} />
+                <span>{item.name}</span>
               </Link>
             );
           })}
-        </div>
+        </nav>
 
-        {/* Logout area */}
-        <div className="p-4 border-t border-slate-800">
+        {/* Admin Profile & Logout */}
+        <div className="p-4 border-t border-[#E2EAF4] bg-slate-50/50">
+          <div className="flex items-center gap-3 p-2 rounded-xl bg-white border border-[#E2EAF4] mb-2">
+            <div className="w-9 h-9 rounded-full bg-primary-600 flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-xs">
+              {(user?.full_name || 'A').charAt(0).toUpperCase()}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-bold text-slate-900 truncate">{user?.full_name || 'Quản trị viên'}</p>
+              <span className="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Toàn quyền
+              </span>
+            </div>
+          </div>
           <button
             onClick={handleLogout}
-            className="flex items-center gap-3 w-full px-3 py-2.5 text-sm font-medium text-red-400 rounded-lg hover:bg-slate-800 hover:text-red-300 transition-colors"
+            className="flex items-center justify-center gap-2 w-full px-3 py-2 text-xs font-semibold text-rose-600 rounded-lg hover:bg-rose-50 border border-transparent hover:border-rose-100 transition-colors cursor-pointer"
           >
-            <ArrowRightOnRectangleIcon className="w-5 h-5" />
-            Đăng xuất
+            <ArrowRightOnRectangleIcon className="w-4 h-4" />
+            Đăng xuất quản trị
           </button>
         </div>
-      </div>
+      </aside>
 
-      {/* Main content wrapper */}
+      {/* Main Admin Area */}
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
         {/* Top Header */}
-        <header className="h-16 bg-white border-b border-slate-200 flex items-center px-4 lg:px-8 justify-between z-10 sticky top-0">
-          <div className="flex items-center gap-4 flex-1">
+        <header className="h-18 bg-white border-b border-[#E2EAF4] flex items-center justify-between px-4 sm:px-6 lg:px-8 shrink-0">
+          <div className="flex items-center gap-3">
             <button
               onClick={() => setIsSidebarOpen(true)}
-              className="lg:hidden p-2 -ml-2 text-slate-500 hover:text-slate-700 transition-colors rounded-lg hover:bg-slate-100"
+              className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 transition-colors"
+              aria-label="Mở thanh điều hướng"
             >
               <Bars3Icon className="w-6 h-6" />
             </button>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+                Khu vực Quản trị Hệ thống
+              </h2>
+              <p className="text-xs text-slate-400 hidden sm:block">
+                Giám sát người dùng, nội dung học tập và thuật toán đề xuất
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-4 lg:gap-6">
-                        {/* Notifications */}
+          <div className="flex items-center gap-4">
+            {/* Notification Bell Dropdown */}
             <div className="relative">
-              <button 
+              <button
                 onClick={() => setShowNotifMenu(!showNotifMenu)}
-                className="relative p-2 text-slate-500 hover:text-slate-700 transition-colors rounded-full hover:bg-slate-100"
+                className="relative p-2.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-[#E2EAF4] transition-colors"
+                aria-label="Thông báo hệ thống"
               >
-                <BellIcon className="w-6 h-6" />
+                <BellIcon className="w-5 h-5" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white text-[10px] font-bold flex items-center justify-center rounded-full ring-2 ring-white">
+                  <span className="absolute -top-1 -right-1 w-5 h-5 bg-rose-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-xs">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
               </button>
 
-              {showNotifMenu && (
-                <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden z-50 origin-top-right animate-in fade-in zoom-in-95">
-                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-                    <h3 className="font-bold text-slate-800">Thông báo</h3>
-                    {unreadCount > 0 && (
-                      <button 
-                        onClick={handleMarkAllRead}
-                        className="text-xs font-medium text-blue-600 hover:text-blue-800 cursor-pointer"
-                      >
-                        Đánh dấu đã đọc
-                      </button>
-                    )}
-                  </div>
-                  
-                  <div className="max-h-[400px] overflow-y-auto">
-                    {notifications.length === 0 ? (
-                      <div className="p-6 text-center text-slate-500 text-sm">Chưa có thông báo nào</div>
-                    ) : (
-                      <div className="divide-y divide-slate-100">
-                        {notifications.map(notif => (
-                          <div 
-                            key={notif.id} 
+              {/* Notifications Menu */}
+              <AnimatePresence>
+                {showNotifMenu && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: 10 }}
+                    className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-[#E2EAF4] z-50 overflow-hidden"
+                  >
+                    <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50/70">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-sm text-slate-900">Thông báo</span>
+                        {unreadCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-primary-100 text-primary-700">
+                            {unreadCount} mới
+                          </span>
+                        )}
+                      </div>
+                      {unreadCount > 0 && (
+                        <button
+                          onClick={handleMarkAllRead}
+                          className="text-xs font-semibold text-primary-600 hover:text-primary-700 transition-colors flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCircleIcon className="w-4 h-4" />
+                          Đã đọc tất cả
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                      {notifications.length === 0 ? (
+                        <div className="p-8 text-center text-slate-400 text-sm">
+                          Không có thông báo mới nào
+                        </div>
+                      ) : (
+                        notifications.map((notif) => (
+                          <div
+                            key={notif.id}
                             onClick={() => handleMarkRead(notif.id, notif.is_read)}
-                            className={`p-4 hover:bg-slate-50 transition-colors cursor-pointer flex gap-3 ${!notif.is_read ? 'bg-blue-50/50' : ''}`}
+                            className={`p-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex gap-3 ${
+                              !notif.is_read ? 'bg-primary-50/40' : ''
+                            }`}
                           >
-                            <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${notif.is_read ? 'bg-transparent' : 'bg-blue-600'}`}></div>
+                            <span
+                              className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                                notif.is_read ? 'bg-transparent' : 'bg-primary-600'
+                              }`}
+                            />
                             <div className="flex-1 min-w-0">
-                              <p className={`text-sm mb-1 ${!notif.is_read ? 'font-semibold text-slate-900' : 'font-medium text-slate-700'}`}>
+                              <p className={`text-xs ${!notif.is_read ? 'font-bold text-slate-900' : 'font-medium text-slate-700'}`}>
                                 {notif.title}
                               </p>
-                              <p className="text-sm text-slate-500 line-clamp-2">{notif.message}</p>
-                              <p className="text-xs text-slate-400 mt-2">
+                              <p className="text-xs text-slate-500 line-clamp-2 mt-0.5">{notif.message}</p>
+                              <p className="text-[10px] text-slate-400 mt-1.5">
                                 {formatDistanceToNow(new Date(notif.created_at), { addSuffix: true, locale: vi })}
                               </p>
                             </div>
                           </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="w-px h-8 bg-slate-200 hidden sm:block"></div>
-
-            {/* Profile Dropdown (Static for now) */}
-            <div className="flex items-center gap-3 cursor-pointer">
-              {user?.avatar_url ? (
-                <img 
-                  src={user.avatar_url} 
-                  alt={user.full_name} 
-                  className="w-9 h-9 rounded-full object-cover border border-slate-200 shadow-sm"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold shadow-sm">
-                  {(user?.full_name || '').split(' ').pop().charAt(0).toUpperCase() || 'A'}
-                </div>
-              )}
-              <div className="hidden sm:flex flex-col">
-                <span className="text-sm font-bold text-slate-700 leading-tight">{user?.full_name || 'Quản trị viên'}</span>
-                <span className="text-xs text-slate-500 font-medium">Admin</span>
-              </div>
+                        ))
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
         </header>
 
-        {/* Page Content */}
-        <main className="flex-1 overflow-y-auto bg-[#F8FAFC] p-4 lg:p-8">
-          {children}
+        {/* Main Content Viewport */}
+        <main className="flex-1 overflow-y-auto bg-[#F7FAFE] p-4 sm:p-6 lg:p-8">
+          <div className="max-w-7xl mx-auto">
+            {children}
+          </div>
         </main>
       </div>
     </div>

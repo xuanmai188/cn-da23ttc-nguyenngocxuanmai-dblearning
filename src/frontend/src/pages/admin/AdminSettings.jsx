@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import GamificationConfigPanel from '../../components/admin/GamificationConfigPanel';
+import SystemMonitorPanel from '../../components/admin/SystemMonitorPanel';
 import { 
   AdjustmentsHorizontalIcon, 
   ServerStackIcon, 
@@ -40,7 +42,7 @@ export default function AdminSettings() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-          <AdjustmentsHorizontalIcon className="h-7 w-7 text-indigo-600" />
+          <AdjustmentsHorizontalIcon className="h-7 w-7 text-primary-600" />
           Cài đặt &amp; Tham số Hệ thống
         </h1>
         <p className="text-slate-500 mt-1">
@@ -59,9 +61,9 @@ export default function AdminSettings() {
         {/* Recommendation Engine Parameters */}
         <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-5">
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <CpuChipIcon className="h-6 w-6 text-indigo-600" />
+            <CpuChipIcon className="h-6 w-6 text-primary-600" />
             <h2 className="text-lg font-bold text-slate-800">
-              Tham số Thuật toán Gợi ý (Recommendation Engine)
+              Tham số Thuật toán Gợi ý (Đề xuất nội dung)
             </h2>
           </div>
 
@@ -81,7 +83,7 @@ export default function AdminSettings() {
                   max="100"
                   value={topicWeight}
                   onChange={(e) => setTopicWeight(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-primary-500"
                 />
                 <span className="font-bold text-slate-500">%</span>
               </div>
@@ -99,7 +101,7 @@ export default function AdminSettings() {
                   max="100"
                   value={tfidfWeight}
                   onChange={(e) => setTfidfWeight(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-primary-500"
                 />
                 <span className="font-bold text-slate-500">%</span>
               </div>
@@ -117,7 +119,7 @@ export default function AdminSettings() {
                   max="100"
                   value={diffWeight}
                   onChange={(e) => setDiffWeight(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-primary-500"
                 />
                 <span className="font-bold text-slate-500">%</span>
               </div>
@@ -137,7 +139,7 @@ export default function AdminSettings() {
                   max="100"
                   value={passScore}
                   onChange={(e) => setPassScore(Number(e.target.value))}
-                  className="w-32 px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-indigo-500"
+                  className="w-32 px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-primary-500"
                 />
                 <span className="font-bold text-slate-500">/ 100 điểm</span>
               </div>
@@ -155,7 +157,7 @@ export default function AdminSettings() {
                   max="12"
                   value={maxRecCount}
                   onChange={(e) => setMaxRecCount(Number(e.target.value))}
-                  className="w-32 px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-indigo-500"
+                  className="w-32 px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-primary-500"
                 />
                 <span className="font-bold text-slate-500">bài học</span>
               </div>
@@ -185,7 +187,7 @@ export default function AdminSettings() {
                   max="300"
                   value={minSessionDuration}
                   onChange={(e) => setMinSessionDuration(Number(e.target.value))}
-                  className="w-32 px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-indigo-500"
+                  className="w-32 px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-bold focus:ring-2 focus:ring-primary-500"
                 />
                 <span className="font-bold text-slate-500">giây</span>
               </div>
@@ -198,7 +200,7 @@ export default function AdminSettings() {
                   type="checkbox" 
                   id="antiSpam" 
                   defaultChecked 
-                  className="h-4 w-4 text-indigo-600 rounded border-slate-300"
+                  className="h-4 w-4 text-primary-600 rounded border-slate-300"
                 />
                 <label htmlFor="antiSpam" className="text-sm font-semibold text-slate-800">
                   Cơ chế Upsert bảo toàn Clicks khi làm mới gợi ý
@@ -251,12 +253,18 @@ export default function AdminSettings() {
           </button>
           <button
             type="submit"
-            className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-sm shadow-indigo-600/30 transition-colors"
+            className="px-6 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold shadow-sm shadow-primary-600/25 active:scale-[0.98] transition-all"
           >
             Lưu Cấu hình
           </button>
         </div>
       </form>
+
+      {/* Gamification Configuration Panel (Mục 40) */}
+      <GamificationConfigPanel />
+
+      {/* System Monitoring, Resources & Backup Panel (Mục 35, 37, 38) */}
+      <SystemMonitorPanel />
     </div>
   );
 }

@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { adminApi } from '../../api/adminApi';
 import { motion } from 'framer-motion';
-import { 
-  UsersIcon, 
-  BookOpenIcon, 
-  ClipboardDocumentCheckIcon, 
+import {
+  UsersIcon,
+  BookOpenIcon,
+  ClipboardDocumentCheckIcon,
   ChartBarSquareIcon,
   CalendarDaysIcon,
   TrophyIcon,
@@ -15,10 +15,12 @@ import {
   ArrowTrendingDownIcon,
   CheckBadgeIcon,
   DocumentTextIcon,
-  PlayIcon,
-  AcademicCapIcon
+  MagnifyingGlassIcon,
+  XMarkIcon,
+  GlobeAltIcon,
+  UserIcon
 } from '@heroicons/react/24/outline';
-import { 
+import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend
 } from 'recharts';
@@ -42,17 +44,22 @@ export default function AdminDashboard() {
   const [loadingPopularLessons, setLoadingPopularLessons] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Bộ lọc phạm vi Hiệu quả học tập (Toàn hệ thống vs Cá nhân sinh viên)
+  // Bộ lọc phạm vi Hiệu quả học tập (Mặc định: Toàn hệ thống; hỗ trợ tra cứu học viên theo từ khóa)
   const [performanceScope, setPerformanceScope] = useState('all');
+  const [selectedStudent, setSelectedStudent] = useState(null);
+  const [studentQuery, setStudentQuery] = useState('');
+  const [studentResults, setStudentResults] = useState([]);
+  const [searchingStudent, setSearchingStudent] = useState(false);
+  const [showStudentDropdown, setShowStudentDropdown] = useState(false);
   const [loadingPerf, setLoadingPerf] = useState(false);
-  const [studentsList, setStudentsList] = useState([]);
+  const lookupRef = useRef(null);
 
   useEffect(() => {
     const fetchDashboardData = async () => {
       try {
         const [
-          statsData, growthData, topicData, perfData, 
-          studentsData, lessonsData, activityData, usersRes
+          statsData, growthData, topicData, perfData,
+          studentsData, lessonsData, activityData
         ] = await Promise.all([
           adminApi.getDashboardStats(),
           adminApi.getUserGrowthChart(),
@@ -60,10 +67,9 @@ export default function AdminDashboard() {
           adminApi.getPerformanceStats(),
           adminApi.getActiveStudents(6),
           adminApi.getPopularLessons(),
-          adminApi.getRecentActivities(),
-          adminApi.getUsers({ role: 'student', limit: 100 })
+          adminApi.getRecentActivities()
         ]);
-        
+
         // Format dates in userGrowth to DD/MM
         const formattedGrowth = growthData.map(d => {
           const date = new Date(d.date);
@@ -77,7 +83,6 @@ export default function AdminDashboard() {
         setActiveStudents(studentsData);
         setPopularLessons(lessonsData);
         setRecentActivities(activityData);
-        setStudentsList(usersRes?.users || []);
       } catch (err) {
         console.error("Error fetching admin stats", err);
       } finally {
@@ -87,8 +92,46 @@ export default function AdminDashboard() {
     fetchDashboardData();
   }, []);
 
-  const handlePerformanceScopeChange = async (scopeValue) => {
+  // Đóng hộp kết quả tra cứu khi click ra ngoài
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (lookupRef.current && !lookupRef.current.contains(e.target)) {
+        setShowStudentDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Tìm kiếm học viên động qua server khi người quản trị nhập từ khóa (debounce 250ms)
+  useEffect(() => {
+    const q = studentQuery.trim();
+    if (!q) {
+      setStudentResults([]);
+      setSearchingStudent(false);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setSearchingStudent(true);
+      try {
+        const res = await adminApi.getUsers({ role: 'student', search: q, limit: 6 });
+        setStudentResults(res?.users || []);
+      } catch (err) {
+        console.error('Lỗi tra cứu học viên:', err);
+        setStudentResults([]);
+      } finally {
+        setSearchingStudent(false);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [studentQuery]);
+
+  const handlePerformanceScopeChange = async (scopeValue, studentObj = null) => {
     setPerformanceScope(scopeValue);
+    setSelectedStudent(studentObj);
+    setShowStudentDropdown(false);
+    setStudentQuery('');
+    setStudentResults([]);
     setLoadingPerf(true);
     try {
       const params = scopeValue === 'all' ? {} : { user_id: Number(scopeValue) };
@@ -137,45 +180,45 @@ export default function AdminDashboard() {
   }
 
   const statCards = [
-    { 
-      name: "\u0054\u1ed5\u006e\u0067\u0020\u006e\u0067\u01b0\u1edd\u0069\u0020\u0064\u00f9\u006e\u0067", 
-      value: stats?.total_users || 0, 
+    {
+      name: "\u0054\u1ed5\u006e\u0067\u0020\u006e\u0067\u01b0\u1edd\u0069\u0020\u0064\u00f9\u006e\u0067",
+      value: stats?.total_users || 0,
       badge: (stats?.user_growth_rate || 0) > 0 ? {
         text: "+" + stats?.user_growth_rate + " \u006d\u1edbi",
         color: "text-emerald-600",
         icon: ArrowTrendingUpIcon
       } : null,
       subtext: (stats?.total_students || 0) + " \u0073\u0069\u006e\u0068\u0020\u0076\u0069\u00ea\u006e | " + (stats?.total_admins || 0) + " \u0071\u0075\u1ea3\u006e\u0020\u0074\u0072\u1ecb\u0020\u0076\u0069\u00ea\u006e",
-      icon: UsersIcon, color: "text-blue-600", bg: "bg-blue-100", iconBg: "bg-blue-50" 
+      icon: UsersIcon, color: "text-blue-600", bg: "bg-blue-100", iconBg: "bg-blue-50"
     },
-    { 
-      name: "\u0054\u1ed5\u006e\u0067\u0020\u0062\u00e0\u0069\u0020\u0068\u1ecdc", 
-      value: stats?.total_learning_items || 0, 
+    {
+      name: "\u0054\u1ed5\u006e\u0067\u0020\u0062\u00e0\u0069\u0020\u0068\u1ecdc",
+      value: stats?.total_learning_items || 0,
       badge: (stats?.item_growth_rate || 0) > 0 ? {
         text: "+" + stats?.item_growth_rate + " \u006d\u1edbi",
         color: "text-emerald-600",
         icon: ArrowTrendingUpIcon
       } : null,
       subtext: (stats?.total_topics || 0) + " \u0063\u0068\u1ee7\u0020\u0111\u1ec1 | " + (stats?.total_learning_items || 0) + " \u0062\u00e0\u0069\u0020\u0068\u1ecdc",
-      icon: BookOpenIcon, color: "text-green-600", bg: "bg-green-100", iconBg: "bg-green-50" 
+      icon: BookOpenIcon, color: "text-green-600", bg: "bg-green-100", iconBg: "bg-green-50"
     },
-    { 
-      name: "\u0054\u1ed5\u006e\u0067 quiz", 
-      value: stats?.total_quizzes || 0, 
+    {
+      name: "\u0054\u1ed5\u006e\u0067 quiz",
+      value: stats?.total_quizzes || 0,
       badge: (stats?.quiz_growth_rate || 0) > 0 ? {
         text: "+" + stats?.quiz_growth_rate + " \u006d\u1edbi",
         color: "text-emerald-600",
         icon: ArrowTrendingUpIcon
       } : null,
       subtext: (stats?.total_questions || 0) + " \u0063\u00e2\u0075\u0020\u0068\u1ecfi",
-      icon: ClipboardDocumentCheckIcon, color: "text-rose-600", bg: "bg-rose-100", iconBg: "bg-rose-50" 
+      icon: ClipboardDocumentCheckIcon, color: "text-rose-600", bg: "bg-rose-100", iconBg: "bg-rose-50"
     },
-    { 
-      name: "\u004c\u01b0\u1ee3\u0074\u0020\u0068\u1ecdc\u0020\u0068\u00f4\u006d\u0020\u006e\u0061\u0079", 
-      value: todaySess, 
+    {
+      name: "\u004c\u01b0\u1ee3\u0074\u0020\u0068\u1ecdc\u0020\u0068\u00f4\u006d\u0020\u006e\u0061\u0079",
+      value: todaySess,
       badge: sessBadge,
       subtext: sessSubtext,
-      icon: ChartBarSquareIcon, color: "text-purple-600", bg: "bg-purple-100", iconBg: "bg-purple-50" 
+      icon: ChartBarSquareIcon, color: "text-purple-600", bg: "bg-purple-100", iconBg: "bg-purple-50"
     },
   ];
 
@@ -266,9 +309,9 @@ export default function AdminDashboard() {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={userGrowth} margin={{ top: 5, right: 20, bottom: 5, left: -20 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="displayDate" tick={{fontSize: 12, fill: '#64748b'}} tickMargin={10} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{fontSize: 12, fill: '#64748b'}} axisLine={false} tickLine={false} />
-                <Tooltip 
+                <XAxis dataKey="displayDate" tick={{ fontSize: 12, fill: '#64748b' }} tickMargin={10} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <Tooltip
                   contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
                   labelStyle={{ fontWeight: 'bold', color: '#0F172A', marginBottom: '4px' }}
                 />
@@ -288,7 +331,7 @@ export default function AdminDashboard() {
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={topicStats.length > 0 ? topicStats : [{name: 'Chưa có', sessions: 1}]}
+                  data={topicStats.length > 0 ? topicStats : [{ name: 'Chưa có', sessions: 1 }]}
                   cx="50%"
                   cy="50%"
                   innerRadius={60}
@@ -301,7 +344,7 @@ export default function AdminDashboard() {
                   ))}
                   {topicStats.length === 0 && <Cell fill="#cbd5e1" />}
                 </Pie>
-                <Tooltip 
+                <Tooltip
                   formatter={(value) => [value, 'Lượt học']}
                   contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
                 />
@@ -314,7 +357,7 @@ export default function AdminDashboard() {
 
       {/* Row 3: 3 Columns */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
+
         {/* Performance Stats - Tái thiết kế chuyên nghiệp & Tối ưu thị giác */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-5 flex flex-col justify-between hover:shadow-md transition-shadow">
           <div>
@@ -334,32 +377,121 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
-              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase shrink-0 ${
-                performanceScope === 'all'
+              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase shrink-0 ${performanceScope === 'all'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200/80'
                   : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
-              }`}>
+                }`}>
                 {performanceScope === 'all' ? 'Toàn hệ thống' : 'Cá nhân'}
               </span>
             </div>
 
-            {/* Scope Filter Toolbar (Nằm riêng 1 dòng để không bao giờ bị ép méo chữ) */}
-            <div className="my-3.5 bg-slate-50 p-2 rounded-xl border border-slate-100 flex items-center gap-2">
-              <span className="text-[11px] font-semibold text-slate-500 shrink-0 pl-1">Phạm vi:</span>
-              <select
-                value={performanceScope}
-                onChange={(e) => handlePerformanceScopeChange(e.target.value)}
-                className="w-full text-xs font-semibold bg-white border border-slate-200 hover:border-blue-400 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition-colors shadow-2xs truncate"
-              >
-                <option value="all">🌐 Toàn hệ thống (Tất cả sinh viên)</option>
-                <optgroup label="Xem chi tiết theo từng sinh viên">
-                  {studentsList.map(s => (
-                    <option key={s.id} value={s.id}>
-                      👤 {s.full_name} ({s.email})
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
+            {/* Scope Filter & Always-On Student Lookup Toolbar */}
+            <div className="my-3.5 bg-slate-50 p-2.5 rounded-xl border border-slate-100 space-y-2" ref={lookupRef}>
+              {/* Dòng trạng thái phạm vi hiện tại */}
+              {selectedStudent ? (
+                <div className="flex items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200/80 rounded-lg px-2.5 py-1.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                      <UserIcon className="w-3 h-3" />
+                    </div>
+                    <p className="text-xs font-bold text-slate-900 truncate">
+                      {selectedStudent.full_name}{' '}
+                      <span className="font-medium text-slate-500">(@{selectedStudent.email})</span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handlePerformanceScopeChange('all', null)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-blue-50 border border-slate-200 text-slate-600 hover:text-blue-700 text-[11px] font-bold transition-colors shrink-0"
+                    title="Quay lại xem Toàn hệ thống"
+                  >
+                    <XMarkIcon className="w-3 h-3" />
+                    Toàn hệ thống
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between px-1">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-700">
+                    <GlobeAltIcon className="w-3.5 h-3.5" />
+                    Đang hiển thị: Toàn hệ thống
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-medium">Tra cứu trực tiếp bên dưới</span>
+                </div>
+              )}
+
+              {/* Ô nhập tra cứu luôn sẵn sàng để đổi sang học viên khác ngay lập tức */}
+              <div className="relative">
+                <MagnifyingGlassIcon className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={studentQuery}
+                  onFocus={() => {
+                    if (studentQuery.trim()) setShowStudentDropdown(true);
+                  }}
+                  onChange={(e) => {
+                    setStudentQuery(e.target.value);
+                    setShowStudentDropdown(true);
+                  }}
+                  placeholder={
+                    selectedStudent
+                      ? 'Nhập tên, tài khoản hoặc email học viên khác để chuyển nhanh...'
+                      : 'Tra cứu học viên theo tên, tài khoản, email...'
+                  }
+                  className="w-full text-xs font-medium bg-white border border-slate-200 hover:border-blue-400 rounded-lg pl-8 pr-7 py-1.5 text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors"
+                />
+                {studentQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudentQuery('');
+                      setStudentResults([]);
+                      setShowStudentDropdown(false);
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    aria-label="Xóa từ khóa tra cứu"
+                  >
+                    <XMarkIcon className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {/* Popover kết quả tra cứu (chỉ hiện khi có nhập từ khóa, tối đa 6 kết quả) */}
+                {showStudentDropdown && studentQuery.trim().length > 0 && (
+                  <div className="absolute left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg z-30 overflow-hidden">
+                    {searchingStudent ? (
+                      <div className="px-3 py-2.5 text-xs text-slate-500 text-center">
+                        Đang tìm học viên...
+                      </div>
+                    ) : studentResults.length > 0 ? (
+                      <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
+                        {studentResults.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => handlePerformanceScopeChange(String(s.id), s)}
+                            className={`w-full px-3 py-2 text-left hover:bg-blue-50/70 transition-colors flex items-center justify-between gap-2 ${
+                              selectedStudent?.id === s.id ? 'bg-emerald-50/60' : ''
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-800 truncate">{s.full_name}</p>
+                              <p className="text-[10px] text-slate-400 truncate">
+                                @{s.email}{s.contact_email ? ` • ${s.contact_email}` : ''}
+                              </p>
+                            </div>
+                            <span className="text-[10px] font-bold text-blue-600 shrink-0">
+                              {selectedStudent?.id === s.id ? 'Đang xem' : 'Xem →'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="px-3 py-2.5 text-xs text-slate-400 text-center">
+                        Không tìm thấy học viên khớp &ldquo;{studentQuery.trim()}&rdquo;
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {loadingPerf ? (
@@ -382,13 +514,12 @@ export default function AdminDashboard() {
                       <span className="text-xs font-bold text-slate-400">/ 100 điểm</span>
                     </div>
                     <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
-                        (performance?.avg_quiz_score || 0) >= 80 
-                          ? 'bg-emerald-100 text-emerald-800' 
-                          : (performance?.avg_quiz_score || 0) >= 60 
-                            ? 'bg-blue-100 text-blue-800' 
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${(performance?.avg_quiz_score || 0) >= 80
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : (performance?.avg_quiz_score || 0) >= 60
+                            ? 'bg-blue-100 text-blue-800'
                             : 'bg-amber-100 text-amber-800'
-                      }`}>
+                        }`}>
                         {(performance?.avg_quiz_score || 0) >= 80 ? '⭐ Xuất sắc (Giỏi)' : (performance?.avg_quiz_score || 0) >= 60 ? '✓ Đạt chuẩn (Khá)' : '⚡ Cần cải thiện'}
                       </span>
                       {performance?.student_name && (
@@ -403,10 +534,10 @@ export default function AdminDashboard() {
                   <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
                     <svg className="w-14 h-14 transform -rotate-90" viewBox="0 0 56 56">
                       <circle cx="28" cy="28" r="22" stroke="currentColor" strokeWidth="4.5" className="text-slate-200" fill="transparent" />
-                      <circle 
-                        cx="28" cy="28" r="22" stroke="currentColor" strokeWidth="4.5" 
-                        className={(performance?.avg_quiz_score || 0) >= 70 ? 'text-emerald-500' : 'text-blue-600'} 
-                        fill="transparent" 
+                      <circle
+                        cx="28" cy="28" r="22" stroke="currentColor" strokeWidth="4.5"
+                        className={(performance?.avg_quiz_score || 0) >= 70 ? 'text-emerald-500' : 'text-blue-600'}
+                        fill="transparent"
                         strokeDasharray="138.2"
                         strokeDashoffset={138.2 - (138.2 * Math.min(performance?.avg_quiz_score || 0, 100)) / 100}
                         strokeLinecap="round"
@@ -426,7 +557,7 @@ export default function AdminDashboard() {
                     <span className="text-xs font-black text-blue-700">{performance?.completion_rate || 0}%</span>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
-                    <div 
+                    <div
                       className="bg-gradient-to-r from-blue-500 to-indigo-600 h-2 rounded-full transition-all duration-700"
                       style={{ width: `${Math.min(performance?.completion_rate || 0, 100)}%` }}
                     />
@@ -443,16 +574,16 @@ export default function AdminDashboard() {
                     <span className="text-xs font-bold text-slate-700">Cơ cấu hoạt động học vụ</span>
                     <span className="text-[10px] font-semibold text-slate-400">Tài liệu vs Quiz</span>
                   </div>
-                  
+
                   {/* Thanh tỷ trọng xếp chồng */}
                   <div className="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden flex">
-                    <div 
-                      className="bg-purple-500 h-full transition-all duration-500" 
+                    <div
+                      className="bg-purple-500 h-full transition-all duration-500"
                       style={{ width: `${Math.min(performance?.document_view_rate || 0, 100)}%` }}
                       title={`Tài liệu: ${performance?.document_view_rate || 0}%`}
                     />
-                    <div 
-                      className="bg-amber-500 h-full transition-all duration-500" 
+                    <div
+                      className="bg-amber-500 h-full transition-all duration-500"
                       style={{ width: `${Math.min(performance?.quiz_attempt_rate || 0, 100)}%` }}
                       title={`Quiz: ${performance?.quiz_attempt_rate || 0}%`}
                     />
@@ -513,12 +644,12 @@ export default function AdminDashboard() {
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-400 font-medium mt-1">
-                    Xếp hạng theo tổng số bài học đã hoàn thành &amp; điểm số tích lũy
+                    Đồng bộ với Bảng xếp hạng học viên (Điểm thưởng XP, danh hiệu &amp; tiến độ học)
                   </p>
                 </div>
               </div>
-              <button 
-                onClick={() => navigate('/admin/users')} 
+              <button
+                onClick={() => navigate('/admin/users')}
                 className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <span>Xem tất cả học viên</span>
@@ -536,6 +667,7 @@ export default function AdminDashboard() {
                     <th className="px-3 py-2.5 font-bold text-center">Bài học</th>
                     <th className="px-3 py-2.5 font-bold text-center">Lượt Quiz</th>
                     <th className="px-3 py-2.5 font-bold text-center">Điểm TB</th>
+                    <th className="px-3 py-2.5 font-bold text-center">Điểm XP</th>
                     <th className="px-3.5 py-2.5 font-bold text-right rounded-r-lg">Tổng giờ</th>
                   </tr>
                 </thead>
@@ -572,10 +704,10 @@ export default function AdminDashboard() {
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-2.5">
                             {student.avatar_url ? (
-                              <img 
-                                src={student.avatar_url} 
-                                alt="" 
-                                className="w-7 h-7 rounded-full object-cover border border-slate-200 shadow-2xs shrink-0" 
+                              <img
+                                src={student.avatar_url}
+                                alt=""
+                                className="w-7 h-7 rounded-full object-cover border border-slate-200 shadow-2xs shrink-0"
                               />
                             ) : (
                               <div className="w-7 h-7 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-xs font-bold shrink-0">
@@ -606,14 +738,20 @@ export default function AdminDashboard() {
 
                         {/* Điểm trung bình có badge màu */}
                         <td className="px-3 py-2.5 text-center">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold ${
-                            student.avg_score >= 80 
-                              ? 'bg-emerald-100 text-emerald-800' 
-                              : student.avg_score >= 60 
-                                ? 'bg-blue-100 text-blue-800' 
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold ${student.avg_score >= 80
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : student.avg_score >= 60
+                                ? 'bg-blue-100 text-blue-800'
                                 : 'bg-amber-100 text-amber-800'
-                          }`}>
+                            }`}>
                             {student.avg_score} đ
+                          </span>
+                        </td>
+
+                        {/* Điểm thưởng XP đồng bộ Gamification */}
+                        <td className="px-3 py-2.5 text-center">
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-primary-50 text-primary-700 font-extrabold text-xs border border-primary-100">
+                            {(student.total_points || 0).toLocaleString('vi-VN')} XP
                           </span>
                         </td>
 
@@ -636,7 +774,7 @@ export default function AdminDashboard() {
                 ⭐ Thủ khoa tích cực
               </span>
               <span className="text-slate-700 font-semibold">
-                {activeStudents[0]?.full_name || 'Học viên'} ({activeStudents[0]?.completed_items || 0} bài hoàn thành &amp; {activeStudents[0]?.avg_score || 0}đ TB)
+                {activeStudents[0]?.full_name || 'Học viên'} ({(activeStudents[0]?.total_points || 0).toLocaleString('vi-VN')} XP • {activeStudents[0]?.completed_items || 0} bài • {activeStudents[0]?.avg_score || 0}đ TB)
               </span>
             </div>
             <span className="text-slate-400">
@@ -648,7 +786,7 @@ export default function AdminDashboard() {
 
       {/* Row 4: 2 Columns */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
+
         {/* Popular Lessons */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
           <div className="flex items-center justify-between mb-4">
@@ -695,14 +833,13 @@ export default function AdminDashboard() {
           <div className="space-y-4 mt-2">
             {recentActivities.map((act) => (
               <div key={act.id} className="flex items-start gap-4">
-                <div className={`p-2 rounded-lg mt-1 ${
-                  act.type === 'quiz' ? 'bg-rose-100 text-rose-600' :
-                  act.type === 'document' ? 'bg-purple-100 text-purple-600' :
-                  'bg-green-100 text-green-600'
-                }`}>
-                  {act.type === 'quiz' ? <ClipboardDocumentCheckIcon className="w-4 h-4" /> : 
-                   act.type === 'document' ? <DocumentTextIcon className="w-4 h-4" /> : 
-                   <BookOpenIcon className="w-4 h-4" />}
+                <div className={`p-2 rounded-lg mt-1 ${act.type === 'quiz' ? 'bg-rose-100 text-rose-600' :
+                    act.type === 'document' ? 'bg-purple-100 text-purple-600' :
+                      'bg-green-100 text-green-600'
+                  }`}>
+                  {act.type === 'quiz' ? <ClipboardDocumentCheckIcon className="w-4 h-4" /> :
+                    act.type === 'document' ? <DocumentTextIcon className="w-4 h-4" /> :
+                      <BookOpenIcon className="w-4 h-4" />}
                 </div>
                 <div className="flex-1">
                   <p className="text-sm text-slate-800">
@@ -732,7 +869,7 @@ export default function AdminDashboard() {
                   <p className="text-sm text-slate-500">Danh sách 50 hoạt động gần đây nhất của sinh viên</p>
                 </div>
               </div>
-              <button 
+              <button
                 onClick={() => setIsActivityModalOpen(false)}
                 className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
               >
@@ -741,7 +878,7 @@ export default function AdminDashboard() {
                 </svg>
               </button>
             </div>
-            
+
             <div className="p-6 overflow-y-auto flex-1">
               {loadingActivities ? (
                 <div className="text-center py-12 text-slate-500 flex flex-col items-center gap-2">
@@ -754,14 +891,13 @@ export default function AdminDashboard() {
                 <div className="space-y-3">
                   {fullActivities.map((act) => (
                     <div key={act.id} className="flex items-start gap-4 p-3.5 hover:bg-slate-50 rounded-xl transition-colors border border-transparent hover:border-slate-100">
-                      <div className={`p-2 rounded-lg mt-0.5 ${
-                        act.type === 'quiz' ? 'bg-rose-100 text-rose-600' : 
-                        act.type === 'flashcard_set' ? 'bg-amber-100 text-amber-600' :
-                        'bg-blue-100 text-blue-600'
-                      }`}>
-                        {act.type === 'quiz' ? <ClipboardDocumentCheckIcon className="w-5 h-5" /> : 
-                         act.type === 'flashcard_set' ? <BookOpenIcon className="w-5 h-5" /> :
-                         <DocumentTextIcon className="w-5 h-5" />}
+                      <div className={`p-2 rounded-lg mt-0.5 ${act.type === 'quiz' ? 'bg-rose-100 text-rose-600' :
+                          act.type === 'flashcard_set' ? 'bg-amber-100 text-amber-600' :
+                            'bg-blue-100 text-blue-600'
+                        }`}>
+                        {act.type === 'quiz' ? <ClipboardDocumentCheckIcon className="w-5 h-5" /> :
+                          act.type === 'flashcard_set' ? <BookOpenIcon className="w-5 h-5" /> :
+                            <DocumentTextIcon className="w-5 h-5" />}
                       </div>
                       <div className="flex-1">
                         <p className="text-slate-800 text-sm leading-relaxed">
@@ -774,11 +910,10 @@ export default function AdminDashboard() {
                         <div className="flex items-center gap-2 mt-1">
                           <span className="text-xs text-slate-400">{act.time_ago}</span>
                           <span className="text-xs text-slate-300">•</span>
-                          <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                            act.type === 'quiz' ? 'bg-rose-50 text-rose-700 border border-rose-100' :
-                            act.type === 'flashcard_set' ? 'bg-amber-50 text-amber-700 border border-amber-100' :
-                            'bg-blue-50 text-blue-700 border border-blue-100'
-                          }`}>
+                          <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${act.type === 'quiz' ? 'bg-rose-50 text-rose-700 border border-rose-100' :
+                              act.type === 'flashcard_set' ? 'bg-amber-50 text-amber-700 border border-amber-100' :
+                                'bg-blue-50 text-blue-700 border border-blue-100'
+                            }`}>
                             {act.type === 'quiz' ? 'Bài kiểm tra' : act.type === 'flashcard_set' ? 'Bộ Flashcard' : 'Bài học lý thuyết'}
                           </span>
                         </div>
@@ -816,7 +951,7 @@ export default function AdminDashboard() {
                   <p className="text-sm text-slate-500">Bảng xếp hạng chi tiết mức độ quan tâm và lượt học của sinh viên</p>
                 </div>
               </div>
-              <button 
+              <button
                 onClick={() => setIsPopularModalOpen(false)}
                 className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
               >
@@ -825,7 +960,7 @@ export default function AdminDashboard() {
                 </svg>
               </button>
             </div>
-            
+
             {/* Modal Body */}
             <div className="p-6 overflow-y-auto flex-1">
               {loadingPopularLessons ? (
@@ -851,9 +986,9 @@ export default function AdminDashboard() {
                     <tbody className="divide-y divide-slate-100">
                       {fullPopularLessons.map((lesson, idx) => {
                         const rankBadge = idx === 0 ? "bg-amber-100 text-amber-800 border-amber-300 font-bold" :
-                                          idx === 1 ? "bg-slate-200 text-slate-800 border-slate-300 font-bold" :
-                                          idx === 2 ? "bg-orange-100 text-orange-800 border-orange-300 font-bold" :
-                                          "text-slate-500";
+                          idx === 1 ? "bg-slate-200 text-slate-800 border-slate-300 font-bold" :
+                            idx === 2 ? "bg-orange-100 text-orange-800 border-orange-300 font-bold" :
+                              "text-slate-500";
                         return (
                           <tr key={lesson.id} className="hover:bg-slate-50/80 transition-colors">
                             <td className="px-4 py-3 text-center">
@@ -876,20 +1011,19 @@ export default function AdminDashboard() {
                               </span>
                             </td>
                             <td className="px-4 py-3 text-center">
-                              <span className={`inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full ${
-                                lesson.content_type === 'quiz' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
-                                lesson.content_type === 'flashcard_set' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                                'bg-blue-50 text-blue-700 border border-blue-200'
-                              }`}>
+                              <span className={`inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full ${lesson.content_type === 'quiz' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
+                                  lesson.content_type === 'flashcard_set' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                                    'bg-blue-50 text-blue-700 border border-blue-200'
+                                }`}>
                                 {lesson.content_type === 'quiz' ? 'Trắc nghiệm' :
-                                 lesson.content_type === 'flashcard_set' ? 'Flashcard' : 'Lý thuyết'}
+                                  lesson.content_type === 'flashcard_set' ? 'Flashcard' : 'Lý thuyết'}
                               </span>
                             </td>
                             <td className="px-4 py-3 text-center">
                               <div className="flex items-center justify-center gap-2">
                                 <div className="w-16 bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                                  <div 
-                                    className="bg-emerald-500 h-1.5 rounded-full" 
+                                  <div
+                                    className="bg-emerald-500 h-1.5 rounded-full"
                                     style={{ width: `${Math.min(100, lesson.completion_rate || 0)}%` }}
                                   ></div>
                                 </div>

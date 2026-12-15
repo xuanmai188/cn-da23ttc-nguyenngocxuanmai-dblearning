@@ -59,11 +59,11 @@ export default function RecommendationManagement() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-            <CpuChipIcon className="h-7 w-7 text-indigo-600" />
+            <CpuChipIcon className="h-7 w-7 text-primary-600" />
             Quản lý Gợi ý Học tập Cá nhân hóa
           </h1>
           <p className="text-slate-500 mt-1">
-            Thuật toán Content-Based Filtering &amp; Cosine Similarity kết hợp ma trận TF-IDF
+            Thuật toán Lọc dựa trên Nội dung (Content-Based Filtering) &amp; Độ tương đồng Cosine kết hợp TF-IDF
           </p>
         </div>
         <button
@@ -71,8 +71,8 @@ export default function RecommendationManagement() {
           disabled={recalculating}
           className={`inline-flex items-center px-5 py-2.5 rounded-xl font-semibold text-white shadow-sm transition-all ${
             recalculating
-              ? 'bg-indigo-400 cursor-not-allowed'
-              : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-600/30'
+              ? 'bg-primary-300 cursor-not-allowed'
+              : 'bg-primary-600 hover:bg-primary-700 shadow-primary-600/25 active:scale-[0.98]'
           }`}
         >
           <ArrowPathIcon className={`h-5 w-5 mr-2 ${recalculating ? 'animate-spin' : ''}`} />
@@ -155,28 +155,37 @@ export default function RecommendationManagement() {
       </div>
 
       {/* Algorithm Blueprint Card */}
-      <div className="bg-gradient-to-r from-slate-900 to-indigo-950 rounded-2xl p-6 text-white shadow-md">
-        <h2 className="text-lg font-bold mb-3 flex items-center gap-2">
-          <CpuChipIcon className="h-5 w-5 text-indigo-400" />
-          Mô hình Thuật toán Gợi ý (Content-Based Filtering Architecture)
+      <div className="bg-gradient-to-br from-primary-50 via-white to-sky-50 rounded-2xl p-6 border border-primary-100 shadow-sm">
+        <h2 className="text-lg font-bold text-slate-900 mb-3 flex items-center gap-2">
+          <CpuChipIcon className="h-5 w-5 text-primary-600" />
+          Kiến trúc Thuật toán Gợi ý Cá nhân hóa
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-          <div className="bg-white/10 rounded-xl p-4 backdrop-blur-sm border border-white/10">
-            <div className="text-indigo-300 font-bold mb-1">1. Trọng số Chủ đề (50%)</div>
-            <p className="text-slate-300 text-xs">
-              Biểu diễn vectơ 9 chiều theo danh mục chương mục CSDL, phản ánh trực tiếp mức độ tinh thông và nhu cầu học tập sư phạm.
+          <div className="bg-white rounded-xl p-4 border border-primary-100 shadow-sm">
+            <div className="text-primary-700 font-bold mb-1 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-primary-500"></span>
+              1. Trọng số Chủ đề (50%)
+            </div>
+            <p className="text-slate-600 text-xs leading-relaxed">
+              Biểu diễn vectơ đa chiều tương ứng danh mục chủ đề CSDL (tự động co giãn theo số chủ đề hệ thống quản lý), phản ánh trực tiếp mức độ tinh thông và nhu cầu học tập sư phạm.
             </p>
           </div>
-          <div className="bg-white/10 rounded-xl p-4 backdrop-blur-sm border border-white/10">
-            <div className="text-indigo-300 font-bold mb-1">2. Ma trận TF-IDF (30%)</div>
-            <p className="text-slate-300 text-xs">
+          <div className="bg-white rounded-xl p-4 border border-primary-100 shadow-sm">
+            <div className="text-primary-700 font-bold mb-1 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-primary-500"></span>
+              2. Ma trận TF-IDF (30%)
+            </div>
+            <p className="text-slate-600 text-xs leading-relaxed">
               Trích xuất 191 đặc trưng từ khóa ngữ nghĩa từ nội dung bài học, tính toán thông qua Scikit-Learn TfidfVectorizer.
             </p>
           </div>
-          <div className="bg-white/10 rounded-xl p-4 backdrop-blur-sm border border-white/10">
-            <div className="text-indigo-300 font-bold mb-1">3. Cấp độ Độ khó (20%)</div>
-            <p className="text-slate-300 text-xs">
-              Phân phối xác suất tiền định (Beginner 80%, Intermediate 70%, Advanced 60%) dựa trên năng lực hiện tại của học viên.
+          <div className="bg-white rounded-xl p-4 border border-primary-100 shadow-sm">
+            <div className="text-primary-700 font-bold mb-1 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-primary-500"></span>
+              3. Cấp độ Độ khó (20%)
+            </div>
+            <p className="text-slate-600 text-xs leading-relaxed">
+              Phân phối xác suất tiền định (Cơ bản 80%, Trung cấp 70%, Nâng cao 60%) dựa trên năng lực hiện tại của học viên.
             </p>
           </div>
         </div>

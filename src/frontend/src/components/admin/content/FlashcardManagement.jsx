@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { adminApi } from '../../../api/adminApi';
 import { PlusIcon, PencilSquareIcon, TrashIcon, XMarkIcon, Square3Stack3DIcon } from '@heroicons/react/24/outline';
 import FlashcardsModal from './FlashcardsModal';
@@ -137,7 +137,13 @@ export default function FlashcardManagement() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {flashcardSets.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan="5" className="px-6 py-8 text-center text-slate-500">
+                    Đang tải danh sách bộ Flashcard...
+                  </td>
+                </tr>
+              ) : flashcardSets.length === 0 ? (
                 <tr>
                   <td colSpan="5" className="px-6 py-8 text-center text-slate-500">
                     Chưa có bộ Flashcard nào.

@@ -1,4 +1,4 @@
-import { UsersIcon, AcademicCapIcon, ShieldCheckIcon, NoSymbolIcon, ArrowTrendingUpIcon, ArrowTrendingDownIcon } from '@heroicons/react/24/outline';
+import { UsersIcon, AcademicCapIcon, ShieldCheckIcon, NoSymbolIcon, ArrowTrendingUpIcon } from '@heroicons/react/24/outline';
 import { motion } from 'framer-motion';
 
 export default function UserStatsCards({ stats }) {

@@ -66,23 +66,12 @@ export default function UserFormModal({ isOpen, onClose, user, onSuccess }) {
 
   if (!isOpen) return null;
 
-  const ValidationItem = ({ label, isValid }) => (
-    <div className="flex items-center space-x-2 text-sm">
-      {isValid ? (
-        <CheckCircleIcon className="w-5 h-5 text-green-500" />
-      ) : (
-        <XCircleIcon className="w-5 h-5 text-gray-300" />
-      )}
-      <span className={isValid ? "text-green-700" : "text-gray-500"}>{label}</span>
-    </div>
-  );
-
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData({ ...formData, [name]: value });
     
     if (name === 'contact_email') {
-      const emailRegex = /^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$/;
+      const emailRegex = /^[\w-.]+@([\w-]+\.)+[\w-]{2,4}$/;
       if (value && !emailRegex.test(value)) {
         setFieldErrors(prev => ({ ...prev, contact_email: 'Email không hợp lệ (Ví dụ: name@gmail.com)' }));
       } else {

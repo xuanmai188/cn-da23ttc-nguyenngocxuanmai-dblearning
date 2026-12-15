@@ -31,6 +31,9 @@ class User(Base):
     learning_paths = relationship("LearningPath", back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
     notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
     survey_attempts = relationship("SurveyAttempt", back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
+    study_plan = relationship("StudyPlan", back_populates="user", uselist=False, cascade="all, delete-orphan", passive_deletes=True)
+    point_transactions = relationship("PointTransaction", back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
+    user_badges = relationship("UserBadge", back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
 
 
 class Topic(Base):
@@ -43,6 +46,7 @@ class Topic(Base):
     icon = Column(String(100), default="book")
     color = Column(String(20), default="#6366f1")
     order_index = Column(Integer, default=0)
+    prerequisite_topic_ids = Column(JSON, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, server_default=func.now())
 
@@ -61,6 +65,7 @@ class LearningItem(Base):
     content_type = Column(Enum("document", "video", "flashcard_set", "quiz"), nullable=False)
     difficulty = Column(Enum("beginner", "intermediate", "advanced"), default="beginner")
     content_url = Column(String(1000), nullable=True)
+    video_url = Column(String(1000), nullable=True)
     keywords = Column(JSON, nullable=True)
     tfidf_vector = Column(JSON, nullable=True)
     content_body = Column(Text, nullable=True)
@@ -214,6 +219,7 @@ class Recommendation(Base):
     item_id = Column(Integer, ForeignKey("learning_items.id", ondelete="CASCADE"), nullable=False)
     score = Column(Float, nullable=False, default=0.0)
     reason = Column(String(500), nullable=True)
+    score_breakdown = Column(JSON, nullable=True)
     rec_type = Column(Enum("content", "path", "review", "cold_start"), default="content")
     rank_position = Column(Integer, default=1, nullable=False)
     is_clicked = Column(Boolean, default=False)
@@ -254,6 +260,248 @@ class Notification(Base):
 
     # Relationships
     user = relationship("User", back_populates="notifications")
+
+
+class StudyPlan(Base):
+    __tablename__ = "study_plans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
+    hours_per_week = Column(Float, default=4.0, nullable=False)
+    study_days_per_week = Column(Integer, default=4, nullable=False)
+    plan_mode = Column(Enum("daily", "weekly", "monthly"), default="weekly", nullable=False)
+    start_date = Column(DateTime, server_default=func.now())
+    target_end_date = Column(DateTime, nullable=True)
+    last_adjusted_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    user = relationship("User", back_populates="study_plan")
+
+
+# --- GAMIFICATION MODELS (Nhóm 3 - Mục 16-22, 40) ---
+
+class PointRule(Base):
+    __tablename__ = "point_rules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    rule_key = Column(String(100), unique=True, nullable=False, index=True)
+    title = Column(String(255), nullable=False)
+    description = Column(String(500), nullable=True)
+    points = Column(Integer, nullable=False, default=10)
+    is_active = Column(Boolean, default=True)
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class PointTransaction(Base):
+    __tablename__ = "point_transactions"
+    __table_args__ = (UniqueConstraint("user_id", "reference_key", name="uq_user_point_ref"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    rule_key = Column(String(100), nullable=False)
+    points = Column(Integer, nullable=False)
+    reason = Column(String(500), nullable=False)
+    reference_key = Column(String(150), nullable=False)
+    created_at = Column(DateTime, server_default=func.now(), index=True)
+
+    user = relationship("User", back_populates="point_transactions")
+
+
+class Badge(Base):
+    __tablename__ = "badges"
+
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(100), unique=True, nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    description = Column(String(500), nullable=False)
+    category = Column(Enum("achievement", "improvement", "consistency", "mastery"), default="achievement")
+    icon = Column(String(50), default="trophy")
+    color = Column(String(30), default="#2583E8")
+    criteria_type = Column(String(100), nullable=False)
+    criteria_value = Column(Integer, nullable=False, default=1)
+    points_reward = Column(Integer, nullable=False, default=50)
+    is_active = Column(Boolean, default=True)
+
+
+class UserBadge(Base):
+    __tablename__ = "user_badges"
+    __table_args__ = (UniqueConstraint("user_id", "badge_id", name="uq_user_badge"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    badge_id = Column(Integer, ForeignKey("badges.id", ondelete="CASCADE"), nullable=False)
+    awarded_at = Column(DateTime, server_default=func.now())
+
+    user = relationship("User", back_populates="user_badges")
+    badge = relationship("Badge")
+
+
+# --- COMMUNITY, STUDY GROUPS, FORUM & MODERATION MODELS (Nhóm 4 - Mục 23-30, 40, 41) ---
+
+class StudyGroup(Base):
+    __tablename__ = "study_groups"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    topic_id = Column(Integer, ForeignKey("topics.id", ondelete="SET NULL"), nullable=True)
+    invite_code = Column(String(20), unique=True, nullable=False, index=True)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    is_public = Column(Boolean, default=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    topic = relationship("Topic")
+    creator = relationship("User", foreign_keys=[created_by])
+    members = relationship("StudyGroupMember", back_populates="group", cascade="all, delete-orphan")
+    messages = relationship("GroupMessage", back_populates="group", cascade="all, delete-orphan")
+
+
+class StudyGroupMember(Base):
+    __tablename__ = "study_group_members"
+    __table_args__ = (UniqueConstraint("group_id", "user_id", name="uq_group_member"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    group_id = Column(Integer, ForeignKey("study_groups.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(Enum("leader", "member"), default="member", nullable=False)
+    joined_at = Column(DateTime, server_default=func.now())
+
+    group = relationship("StudyGroup", back_populates="members")
+    user = relationship("User")
+
+
+class GroupMessage(Base):
+    __tablename__ = "group_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    group_id = Column(Integer, ForeignKey("study_groups.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    content = Column(Text, nullable=False)
+    message_type = Column(Enum("message", "question", "resource"), default="message", nullable=False)
+    attachment_url = Column(String(500), nullable=True)
+    attachment_name = Column(String(255), nullable=True)
+    is_hidden = Column(Boolean, default=False)
+    created_at = Column(DateTime, server_default=func.now(), index=True)
+
+    group = relationship("StudyGroup", back_populates="messages")
+    user = relationship("User")
+
+
+class ForumPost(Base):
+    __tablename__ = "forum_posts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    topic_id = Column(Integer, ForeignKey("topics.id", ondelete="SET NULL"), nullable=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    title = Column(String(300), nullable=False)
+    content = Column(Text, nullable=False)
+    views_count = Column(Integer, default=0)
+    is_resolved = Column(Boolean, default=False)
+    is_hidden = Column(Boolean, default=False)
+    created_at = Column(DateTime, server_default=func.now(), index=True)
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    topic = relationship("Topic")
+    user = relationship("User")
+    comments = relationship("ForumComment", back_populates="post", cascade="all, delete-orphan")
+
+
+class ForumComment(Base):
+    __tablename__ = "forum_comments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    post_id = Column(Integer, ForeignKey("forum_posts.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    parent_id = Column(Integer, ForeignKey("forum_comments.id", ondelete="CASCADE"), nullable=True)
+    content = Column(Text, nullable=False)
+    mentioned_user_ids = Column(JSON, nullable=True)
+    is_helpful = Column(Boolean, default=False)
+    helpful_count = Column(Integer, default=0)
+    is_hidden = Column(Boolean, default=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    post = relationship("ForumPost", back_populates="comments")
+    user = relationship("User")
+
+
+class CommentHelpfulVote(Base):
+    __tablename__ = "comment_helpful_votes"
+    __table_args__ = (UniqueConstraint("comment_id", "user_id", name="uq_comment_helpful_vote"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    comment_id = Column(Integer, ForeignKey("forum_comments.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class ContentReport(Base):
+    __tablename__ = "content_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    reporter_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    target_type = Column(Enum("forum_post", "forum_comment", "group_message"), nullable=False)
+    target_id = Column(Integer, nullable=False, index=True)
+    reason = Column(String(500), nullable=False)
+    status = Column(Enum("pending", "resolved_hidden", "dismissed"), default="pending", nullable=False, index=True)
+    reviewed_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    review_note = Column(String(500), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    reviewed_at = Column(DateTime, nullable=True)
+
+    reporter = relationship("User", foreign_keys=[reporter_id])
+    reviewer = relationship("User", foreign_keys=[reviewed_by])
+
+
+class Friendship(Base):
+    __tablename__ = "friendships"
+    __table_args__ = (UniqueConstraint("requester_id", "addressee_id", name="uq_friendship_pair"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    requester_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    addressee_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    status = Column(Enum("pending", "accepted", "rejected"), default="pending", nullable=False, index=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    requester = relationship("User", foreign_keys=[requester_id])
+    addressee = relationship("User", foreign_keys=[addressee_id])
+
+
+class DirectMessage(Base):
+    __tablename__ = "direct_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    sender_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    receiver_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    content = Column(Text, nullable=False)
+    attachment_url = Column(String(500), nullable=True)
+    attachment_name = Column(String(255), nullable=True)
+    attachment_type = Column(String(20), nullable=True)  # image | file
+    is_read = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, server_default=func.now(), index=True)
+
+    sender = relationship("User", foreign_keys=[sender_id])
+    receiver = relationship("User", foreign_keys=[receiver_id])
+
+
+# --- SESSION MANAGEMENT MODEL (Nhóm 5 - Mục 34) ---
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    jti = Column(String(64), unique=True, nullable=False, index=True)
+    ip_address = Column(String(64), nullable=True)
+    user_agent = Column(String(255), nullable=True)
+    is_revoked = Column(Boolean, default=False, nullable=False, index=True)
+    created_at = Column(DateTime, server_default=func.now())
+    expires_at = Column(DateTime, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+
+    user = relationship("User")
 
 
 # --- SURVEY & ONBOARDING MODELS ---

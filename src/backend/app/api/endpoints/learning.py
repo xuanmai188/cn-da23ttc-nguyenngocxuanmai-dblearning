@@ -6,6 +6,7 @@ from app.api import deps
 from app.models.models import Topic, LearningItem, LearningSession, User, Recommendation, Quiz, QuizResult
 from app.ml.profile_builder import update_user_profile
 from app.ml.recommender import generate_recommendations
+from app.services.gamification_service import sync_user_gamification
 from app.schemas.learning import Topic as TopicSchema, TopicDetail as TopicDetailSchema, LearningItem as LearningItemSchema, LearningSession as LearningSessionSchema, LearningSessionCreate, LearningSessionUpdate
 
 
@@ -14,6 +15,7 @@ def run_profile_update(user_id: int):
     try:
         update_user_profile(db, user_id)
         generate_recommendations(db, user_id)
+        sync_user_gamification(db, user_id)
     except Exception as e:
         import logging
         logging.getLogger(__name__).error(f"Error in run_profile_update for user {user_id}: {e}")
@@ -213,8 +215,14 @@ def update_learning_session(
     if not session:
         raise HTTPException(status_code=404, detail="Không tìm thấy phiên học")
 
+    # Giới hạn thời lượng hợp lệ tối đa cho 1 phiên học (tối đa 2 giờ = 7200 giây)
+    # để tránh trường hợp mở bài rồi bỏ quên nhiều ngày làm lệch tổng giờ học.
+    MAX_SESSION_SECONDS = 7200
+    item_obj = db.query(LearningItem).filter(LearningItem.id == session.item_id).first()
+    max_allowed_dur = min(MAX_SESSION_SECONDS, max(3600, (item_obj.estimated_minutes or 20) * 60 * 3)) if item_obj else MAX_SESSION_SECONDS
+
     if session_in.duration_seconds is not None:
-        session.duration_seconds = session_in.duration_seconds
+        session.duration_seconds = min(max(0, int(session_in.duration_seconds)), max_allowed_dur)
     if session_in.completion_rate is not None:
         session.completion_rate = session_in.completion_rate
     if session_in.interaction_score is not None:
@@ -228,7 +236,12 @@ def update_learning_session(
             if session.started_at:
                 calc_dur = int((session.ended_at - session.started_at).total_seconds())
                 if session.duration_seconds is None or session.duration_seconds == 0:
-                    session.duration_seconds = max(1, calc_dur)
+                    # Nếu người dùng mở bài từ nhiều ngày trước (idle quá lâu), lấy thời lượng ước tính hợp lý
+                    if calc_dur > max_allowed_dur:
+                        est_sec = (item_obj.estimated_minutes or 15) * 60 if item_obj else 900
+                        session.duration_seconds = min(est_sec, max_allowed_dur)
+                    else:
+                        session.duration_seconds = max(1, calc_dur)
             
             # M7: Hoàn thành bài học - không ghi đè is_clicked vì is_clicked đã ghi nhận lúc mở bài
             pass

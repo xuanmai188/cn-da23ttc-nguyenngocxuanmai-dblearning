@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import { useState } from 'react';
 import { adminApi } from '../../../api/adminApi';
 import { PlusIcon, TrashIcon, PencilSquareIcon, XMarkIcon } from '@heroicons/react/24/outline';
 
@@ -144,12 +144,23 @@ export default function QuestionsTab({ survey, questions, topics, refreshData })
   return (
     <div className="space-y-4">
       {/* Filters and Actions */}
-      <div className="flex justify-end mb-2">
+      <div className="flex items-center justify-between mb-2">
+        <select
+          value={filterCat}
+          onChange={(e) => setFilterCat(e.target.value)}
+          className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-700 outline-none"
+        >
+          <option value="">Tất cả phân nhóm</option>
+          <option value="knowledge">Kiến thức ban đầu</option>
+          <option value="goal">Mục tiêu học tập</option>
+          <option value="interest">Nhu cầu/Quan tâm</option>
+          <option value="self_assessment">Tự đánh giá</option>
+        </select>
         <button 
           onClick={() => handleOpenForm()}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white font-medium rounded-lg hover:bg-primary-700 transition-colors cursor-pointer text-sm"
         >
-          <PlusIcon className="w-5 h-5" />
+          <PlusIcon className="w-4 h-4" />
           <span>Thêm câu hỏi</span>
         </button>
       </div>
@@ -173,7 +184,7 @@ export default function QuestionsTab({ survey, questions, topics, refreshData })
                 </td>
               </tr>
             ) : (
-              filteredQuestions.map((q, idx) => (
+              filteredQuestions.map((q) => (
                 <tr key={q.id} className="hover:bg-slate-50/50">
                   <td className="px-6 py-4 text-center font-medium text-slate-500">{q.order_index + 1}</td>
                   <td className="px-6 py-4">

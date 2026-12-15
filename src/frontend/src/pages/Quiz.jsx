@@ -4,8 +4,15 @@ import { quizApi } from '../api/quizApi';
 import { learningApi } from '../api/learningApi';
 import { recommendationApi } from '../api/recommendationApi';
 import { motion } from 'framer-motion';
-import { XMarkIcon, ClockIcon, ClipboardDocumentListIcon, CheckCircleIcon, ArrowLeftIcon } from '@heroicons/react/24/outline';
-import clsx from 'clsx';
+import { 
+  XMarkIcon, 
+  ClipboardDocumentListIcon, 
+  CheckIcon,
+  AcademicCapIcon,
+  ArrowPathIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon
+} from '@heroicons/react/24/outline';
 
 export default function Quiz() {
   const { itemId } = useParams();
@@ -39,18 +46,18 @@ export default function Quiz() {
           const hist = await quizApi.getQuizHistory(itemId);
           setHistory(hist || []);
           if (hist && hist.length === 0) {
-            setShowHistory(false); // Chưa có lịch sử thì vào làm bài luôn
+            setShowHistory(false);
             const sess = await learningApi.startSession(itemId);
             setSession(sess);
           }
         } catch (e) {
-          console.error("No history or failed to fetch", e);
+          console.error("Không có lịch sử làm bài:", e);
           setShowHistory(false);
           const sess = await learningApi.startSession(itemId);
           setSession(sess);
         }
       } catch (err) {
-        console.error("Error fetching quiz:", err);
+        console.error("Lỗi khi tải bài kiểm tra:", err);
         setError("Không thể tải nội dung bài kiểm tra. Vui lòng thử lại sau.");
       } finally {
         setLoading(false);
@@ -67,13 +74,13 @@ export default function Quiz() {
       const sess = await learningApi.startSession(itemId);
       setSession(sess);
     } catch (e) {
-      console.warn("Failed to create new session on quiz restart:", e);
+      console.warn("Lỗi khởi tạo phiên làm bài:", e);
     }
   };
 
   const handleSelect = (qId, optionIdx) => {
     if (result) return;
-    setAnswers({ ...answers, [qId]: optionIdx });
+    setAnswers(prev => ({ ...prev, [qId]: optionIdx }));
   };
 
   const handleSubmit = async () => {
@@ -84,36 +91,32 @@ export default function Quiz() {
         await learningApi.endSession(session.id);
       }
     } catch (err) {
-      console.error("Failed to submit quiz:", err);
+      console.error("Lỗi nộp bài:", err);
       alert("Nộp bài không thành công. Vui lòng kiểm tra kết nối mạng và thử lại!");
     }
   };
 
   if (loading) {
     return (
-      <div className="h-screen bg-gray-50 flex flex-col justify-center items-center text-gray-500 font-medium space-y-3">
-        <div className="w-10 h-10 border-4 border-primary-600 border-t-transparent rounded-full animate-spin"></div>
-        <p>Đang tải câu hỏi bài kiểm tra...</p>
+      <div className="min-h-screen bg-[#F7FAFE] flex flex-col justify-center items-center text-slate-500 font-sans space-y-3">
+        <div className="w-10 h-10 border-3 border-primary-200 border-t-primary-600 rounded-full animate-spin"></div>
+        <p className="text-sm font-semibold text-slate-700">Đang chuẩn bị câu hỏi trắc nghiệm...</p>
       </div>
     );
   }
 
   if (error || !quizInfo) {
     return (
-      <div className="h-screen bg-gray-50 flex flex-col justify-center items-center p-6 text-center">
-        <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-200 max-w-md w-full">
-          <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-4">
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-          </div>
-          <h2 className="text-xl font-bold text-gray-900 mb-2">{error || "Không tìm thấy bài kiểm tra"}</h2>
-          <p className="text-gray-500 mb-6 text-sm">Bài kiểm tra không tồn tại hoặc đã xảy ra lỗi trong quá trình tải.</p>
+      <div className="min-h-screen bg-[#F7FAFE] flex flex-col justify-center items-center p-4 font-sans text-center">
+        <div className="card-modern p-8 max-w-md w-full">
+          <AcademicCapIcon className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+          <h2 className="text-base font-bold text-slate-900 mb-2">{error || "Không tìm thấy bài kiểm tra"}</h2>
+          <p className="text-xs text-slate-500 mb-6">Bài kiểm tra không tồn tại hoặc đã bị tạm ẩn.</p>
           <button
             onClick={() => topicId ? navigate(`/topics/${topicId}`) : navigate('/topics')}
-            className="w-full bg-primary-600 text-white py-2.5 rounded-xl font-semibold hover:bg-primary-700 transition-colors shadow-sm"
+            className="btn-primary w-full"
           >
-            Quay lại
+            Quay lại danh sách
           </button>
         </div>
       </div>
@@ -122,15 +125,16 @@ export default function Quiz() {
 
   if (!questions.length) {
     return (
-      <div className="h-screen bg-gray-50 flex flex-col justify-center items-center p-6 text-center">
-        <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-200 max-w-md w-full">
-          <h2 className="text-xl font-bold text-gray-900 mb-2">Chưa có câu hỏi</h2>
-          <p className="text-gray-500 mb-6 text-sm">Bài kiểm tra này đang được cập nhật câu hỏi.</p>
+      <div className="min-h-screen bg-[#F7FAFE] flex flex-col justify-center items-center p-4 font-sans text-center">
+        <div className="card-modern p-8 max-w-md w-full">
+          <ClipboardDocumentListIcon className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+          <h2 className="text-base font-bold text-slate-900 mb-2">Chưa có câu hỏi</h2>
+          <p className="text-xs text-slate-500 mb-6">Bài kiểm tra này đang được cập nhật ngân hàng câu hỏi.</p>
           <button
             onClick={() => topicId ? navigate(`/topics/${topicId}`) : navigate('/topics')}
-            className="w-full bg-primary-600 text-white py-2.5 rounded-xl font-semibold hover:bg-primary-700 transition-colors shadow-sm"
+            className="btn-primary w-full"
           >
-            Trở về danh sách
+            Quay lại chủ đề
           </button>
         </div>
       </div>
@@ -140,45 +144,59 @@ export default function Quiz() {
   const totalPages = Math.ceil(history.length / itemsPerPage);
   const currentHistory = history.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
+  // History Screen View
   if (showHistory) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-lg max-w-2xl w-full p-8 relative">
-          <button onClick={() => topicId ? navigate(`/topics/${topicId}`) : navigate('/topics')} className="absolute top-4 right-4 p-2 rounded-full hover:bg-gray-100">
-            <XMarkIcon className="h-6 w-6 text-gray-500" />
+      <div className="min-h-screen bg-[#F7FAFE] flex flex-col items-center justify-center p-4 font-sans">
+        <div className="bg-white rounded-3xl shadow-xl border border-[#E2EAF4] max-w-2xl w-full p-6 sm:p-8 relative">
+          <button 
+            onClick={() => topicId ? navigate(`/topics/${topicId}`) : navigate('/topics')} 
+            className="absolute top-5 right-5 p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            title="Đóng"
+          >
+            <XMarkIcon className="h-5 w-5" />
           </button>
           
-          <div className="flex items-center mb-6">
-            <div className="w-12 h-12 rounded-full bg-primary-100 flex items-center justify-center mr-4">
-              <ClipboardDocumentListIcon className="h-6 w-6 text-primary-600" />
+          <div className="flex items-start gap-4 mb-6">
+            <div className="w-12 h-12 rounded-2xl bg-primary-50 text-primary-600 flex items-center justify-center shrink-0 border border-primary-100">
+              <ClipboardDocumentListIcon className="h-6 w-6" />
             </div>
             <div>
-              <h2 className="text-2xl font-bold text-gray-900">{quizInfo?.title}</h2>
-              <p className="text-gray-500">Lịch sử làm bài kiểm tra ({history.length} lần thi)</p>
+              <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary-50 text-primary-700 border border-primary-200 mb-1">
+                Lịch sử đánh giá năng lực
+              </span>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">{quizInfo?.title}</h2>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">Bạn đã thực hiện {history.length} lần thi trắc nghiệm này</p>
             </div>
           </div>
           
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div className="overflow-x-auto rounded-2xl border border-[#E2EAF4]">
+            <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b-2 border-gray-100">
-                  <th className="py-3 px-4 font-semibold text-gray-600">Lần thi</th>
-                  <th className="py-3 px-4 font-semibold text-gray-600">Điểm</th>
-                  <th className="py-3 px-4 font-semibold text-gray-600">Kết quả</th>
-                  <th className="py-3 px-4 font-semibold text-gray-600">Ngày làm</th>
+                <tr className="bg-slate-50/80 border-b border-[#E2EAF4] text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4">Lần thi</th>
+                  <th className="py-3 px-4">Điểm số</th>
+                  <th className="py-3 px-4">Đánh giá</th>
+                  <th className="py-3 px-4">Thời gian nộp bài</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-100">
                 {currentHistory.map((h, i) => (
-                  <tr key={h.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                    <td className="py-4 px-4 font-medium text-gray-900">Lần {history.length - ((currentPage - 1) * itemsPerPage + i)}</td>
-                    <td className="py-4 px-4 font-bold text-primary-600">{h.score}</td>
-                    <td className="py-4 px-4">
-                      <span className={clsx("px-3 py-1 rounded-full text-xs font-bold", h.is_passed ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700")}>
-                        {h.is_passed ? "ĐẠT" : "CHƯA ĐẠT"}
+                  <tr key={h.id} className="hover:bg-slate-50/60 transition-colors">
+                    <td className="py-3 px-4 font-bold text-slate-900 text-xs">
+                      Lần {history.length - ((currentPage - 1) * itemsPerPage + i)}
+                    </td>
+                    <td className="py-3 px-4 font-black text-primary-600">
+                      {h.score} <span className="text-xs text-slate-400 font-normal">/ 100</span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        h.is_passed ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
+                      }`}>
+                        {h.is_passed ? 'ĐẠT YÊU CẦU' : 'CHƯA ĐẠT'}
                       </span>
                     </td>
-                    <td className="py-4 px-4 text-sm text-gray-500">
+                    <td className="py-3 px-4 text-xs text-slate-500">
                       {new Date(h.taken_at + (!h.taken_at.endsWith('Z') ? 'Z' : '')).toLocaleDateString('vi-VN')} {new Date(h.taken_at + (!h.taken_at.endsWith('Z') ? 'Z' : '')).toLocaleTimeString('vi-VN')}
                     </td>
                   </tr>
@@ -188,37 +206,37 @@ export default function Quiz() {
           </div>
 
           {totalPages > 1 && (
-            <div className="flex justify-center mt-6 space-x-2">
+            <div className="flex justify-center items-center gap-2 mt-4 text-xs">
               <button 
                 onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="px-3 py-1 rounded border hover:bg-gray-50 disabled:opacity-50"
+                className="p-1.5 rounded-lg border border-[#E2EAF4] hover:bg-slate-50 disabled:opacity-40"
               >
-                Trước
+                <ChevronLeftIcon className="w-4 h-4" />
               </button>
-              <span className="px-4 py-1 text-gray-600">Trang {currentPage} / {totalPages}</span>
+              <span className="font-semibold text-slate-600">Trang {currentPage} / {totalPages}</span>
               <button 
                 onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                 disabled={currentPage === totalPages}
-                className="px-3 py-1 rounded border hover:bg-gray-50 disabled:opacity-50"
+                className="p-1.5 rounded-lg border border-[#E2EAF4] hover:bg-slate-50 disabled:opacity-40"
               >
-                Sau
+                <ChevronRightIcon className="w-4 h-4" />
               </button>
             </div>
           )}
           
-          <div className="mt-8 flex justify-center gap-4">
+          <div className="mt-8 flex flex-col sm:flex-row justify-center gap-3">
             <button
               onClick={() => topicId ? navigate(`/topics/${topicId}`) : navigate('/topics')}
-              className="px-6 py-3 rounded-xl border border-gray-300 font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
+              className="btn-secondary text-xs"
             >
-              Quay lại
+              Quay lại chủ đề
             </button>
             <button
               onClick={handleStartQuiz}
-              className="bg-primary-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-primary-700 transition-colors shadow-sm"
+              className="btn-primary text-xs"
             >
-              {history.length > 0 ? "Làm lại bài kiểm tra" : "Bắt đầu làm bài"}
+              {history.length > 0 ? "Bắt đầu làm lại bài kiểm tra" : "Bắt đầu làm bài thi"}
             </button>
           </div>
         </div>
@@ -226,136 +244,172 @@ export default function Quiz() {
     );
   }
 
+  const answeredCount = Object.keys(answers).length;
+  const isAllAnswered = answeredCount >= questions.length;
+
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      <header className="bg-white shadow-sm h-16 flex items-center justify-between px-6 sticky top-0 z-10">
-        <div className="flex items-center text-gray-800 font-bold">
-          <ClockIcon className="h-5 w-5 mr-2 text-primary-500" />
-          {quizInfo?.title || 'Bài kiểm tra'}
+    <div className="min-h-screen bg-[#F7FAFE] flex flex-col font-sans text-slate-800">
+      {/* Top Header */}
+      <header className="bg-white border-b border-[#E2EAF4] h-16 flex items-center justify-between px-4 sm:px-8 sticky top-0 z-20">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center border border-primary-100 shrink-0">
+            <ClipboardDocumentListIcon className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+              {quizInfo?.title || 'Bài kiểm tra trắc nghiệm'}
+            </h1>
+            <p className="text-xs text-slate-400">
+              Đã trả lời {answeredCount} / {questions.length} câu hỏi
+            </p>
+          </div>
         </div>
-        <button onClick={() => topicId ? navigate(`/topics/${topicId}`) : navigate('/topics')} className="p-2 rounded-full hover:bg-gray-100">
-          <XMarkIcon className="h-6 w-6 text-gray-500" />
+
+        <button 
+          onClick={() => topicId ? navigate(`/topics/${topicId}`) : navigate('/topics')}
+          className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+          title="Thoát kiểm tra"
+        >
+          <XMarkIcon className="h-5 w-5" />
         </button>
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-8 pb-48 mb-10">
+      {/* Main Quiz Body */}
+      <main className="flex-1 max-w-3xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6 pb-40">
         {result && (
           <motion.div 
-            initial={{ opacity: 0, y: -20 }}
+            initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
-            className="bg-white rounded-2xl shadow p-8 text-center border-t-4 border-green-500"
+            className="card-modern p-6 sm:p-8 text-center border-t-4 border-t-emerald-500 bg-white"
           >
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">Kết quả bài làm</h2>
-            <div className="text-5xl font-black text-primary-600 mb-4">
-              {result.score} <span className="text-2xl text-gray-400">/ 100</span>
+            <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 mb-2">
+              Hoàn thành bài làm
+            </span>
+            <h2 className="text-xl font-bold text-slate-900 mb-1">Kết quả bài kiểm tra</h2>
+            <div className="text-4xl sm:text-5xl font-black text-primary-600 my-3">
+              {result.score} <span className="text-lg text-slate-400 font-semibold">/ 100 điểm</span>
             </div>
-            <p className="text-gray-600 text-lg">
-              Đúng {result.details.filter(d => d.is_correct).length} / {questions.length} câu hỏi
+            <p className="text-sm font-semibold text-slate-600">
+              Trả lời đúng {result.details?.filter(d => d.is_correct).length} / {questions.length} câu hỏi
             </p>
           </motion.div>
         )}
 
+        {/* Questions list */}
         {questions.map((q, idx) => {
           let qResult = null;
-          if (result) {
+          if (result && result.details) {
             qResult = result.details.find(d => d.question_id === q.id);
           }
 
           return (
-            <div key={q.id} className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 border border-gray-100">
-              <h3 className="text-lg font-semibold text-gray-900 mb-6">
-                <span className="text-primary-600 mr-2">Câu {idx + 1}.</span> 
-                {q.content}
+            <div key={q.id} className="card-modern p-5 sm:p-7 bg-white">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 mb-4 flex items-start gap-2.5 leading-snug">
+                <span className="w-7 h-7 rounded-lg bg-primary-100 text-primary-700 text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                  {idx + 1}
+                </span>
+                <span className="flex-1 pt-0.5">{q.content}</span>
               </h3>
               
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {q.options.map((opt, optIdx) => {
                   const isSelected = answers[q.id] === optIdx;
-                  let optClass = "border-gray-200 hover:border-primary-500 hover:bg-primary-50";
+                  let optStyle = "border-[#E2EAF4] hover:border-primary-300 hover:bg-slate-50";
                   
-                  if (isSelected) optClass = "border-primary-500 bg-primary-50 text-primary-900";
+                  if (isSelected) {
+                    optStyle = "border-primary-500 bg-primary-50/70 text-primary-900 font-semibold shadow-xs";
+                  }
                   
-                  if (result) {
-                    if (qResult?.correct_option === optIdx) {
-                      optClass = "border-green-500 bg-green-50 text-green-900 ring-2 ring-green-500";
-                    } else if (isSelected && !qResult?.is_correct) {
-                      optClass = "border-red-500 bg-red-50 text-red-900";
+                  if (result && qResult) {
+                    if (qResult.correct_option === optIdx) {
+                      optStyle = "border-emerald-500 bg-emerald-50 text-emerald-900 font-bold ring-2 ring-emerald-400";
+                    } else if (isSelected && !qResult.is_correct) {
+                      optStyle = "border-rose-400 bg-rose-50 text-rose-900 font-semibold";
                     } else {
-                      optClass = "border-gray-200 opacity-50";
+                      optStyle = "border-[#E2EAF4] opacity-50";
                     }
                   }
 
                   return (
                     <button
                       key={optIdx}
-                      disabled={!!result}
+                      type="button"
+                      disabled={Boolean(result)}
                       onClick={() => handleSelect(q.id, optIdx)}
-                      className={clsx(
-                        "w-full text-left p-4 rounded-xl border-2 transition-all font-medium",
-                        optClass
-                      )}
+                      className={`w-full text-left p-3.5 rounded-xl border transition-all text-xs sm:text-sm flex items-center gap-3 cursor-pointer ${optStyle}`}
                     >
-                      <span className="inline-block w-8 font-bold text-gray-400 mr-2">
-                        {String.fromCharCode(65 + optIdx)}.
+                      <span className={`w-6 h-6 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 ${
+                        isSelected ? 'bg-primary-600 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}>
+                        {String.fromCharCode(65 + optIdx)}
                       </span>
-                      {opt}
+                      <span className="flex-1">{opt}</span>
                     </button>
                   );
                 })}
               </div>
               
               {result && qResult && (
-                <div className={`mt-6 p-4 rounded-lg ${qResult.is_correct ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>
-                  <p className="font-bold mb-1">{qResult.is_correct ? 'Chính xác!' : 'Sai rồi!'}</p>
-                  <p className="text-sm">{qResult.explanation}</p>
+                <div className={`mt-4 p-3.5 rounded-xl text-xs leading-relaxed border ${
+                  qResult.is_correct 
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200' 
+                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                }`}>
+                  <p className="font-bold mb-0.5">{qResult.is_correct ? '✓ Chính xác!' : '✕ Chưa chính xác'}</p>
+                  <p>{qResult.explanation || 'Không có giải thích chi tiết cho câu hỏi này.'}</p>
                 </div>
               )}
             </div>
           );
         })}
 
+        {/* Floating Bottom Action Bar before submitting */}
         {!result && (
-          <div className="fixed bottom-0 left-0 right-0 bg-white border-t p-4 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] z-10">
-            <div className="max-w-3xl mx-auto flex justify-between items-center">
-              <span className="text-gray-500 font-medium">
-                Đã chọn {Object.keys(answers).length} / {questions.length} câu
-              </span>
+          <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#E2EAF4] p-4 shadow-lg z-20">
+            <div className="max-w-3xl mx-auto flex items-center justify-between gap-4">
+              <div className="text-xs font-semibold text-slate-500">
+                <span>Tiến độ: </span>
+                <span className="text-primary-700 font-bold">{answeredCount}</span> / {questions.length} câu hỏi
+              </div>
               <button
                 onClick={handleSubmit}
-                disabled={Object.keys(answers).length < questions.length}
-                className="bg-primary-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                disabled={!isAllAnswered}
+                className="btn-primary text-xs sm:text-sm disabled:opacity-50"
               >
-                Nộp bài
+                <CheckIcon className="w-4 h-4 mr-1" />
+                Nộp bài kiểm tra
               </button>
             </div>
           </div>
         )}
         
+        {/* Actions after result */}
         {result && (
-          <div className="text-center mt-8 space-x-4 flex justify-center items-center">
+          <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
-              onClick={() => { window.scrollTo(0, 0); handleStartQuiz(); }}
-              className="bg-indigo-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-indigo-700 transition-colors"
+              onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); handleStartQuiz(); }}
+              className="btn-primary text-xs w-full sm:w-auto"
             >
-              Làm lại
+              <ArrowPathIcon className="w-4 h-4 mr-1" />
+              Làm lại bài thi
             </button>
             <button
               onClick={() => {
                 setShowHistory(true);
                 quizApi.getQuizHistory(itemId).then(h => {
-                   setHistory(h || []);
-                   setCurrentPage(1);
+                  setHistory(h || []);
+                  setCurrentPage(1);
                 }).catch(e => console.error(e));
               }}
-              className="bg-gray-200 text-gray-800 px-8 py-3 rounded-xl font-bold hover:bg-gray-300 transition-colors"
+              className="btn-secondary text-xs w-full sm:w-auto"
             >
-              Xem Lịch sử
+              Xem lịch sử các lần thi
             </button>
             <button
               onClick={() => topicId ? navigate(`/topics/${topicId}`) : navigate('/topics')}
-              className="bg-gray-900 text-white px-8 py-3 rounded-xl font-bold hover:bg-gray-800 transition-colors"
+              className="btn-secondary text-xs w-full sm:w-auto"
             >
-              Trở về danh sách
+              Quay lại danh sách bài học
             </button>
           </div>
         )}

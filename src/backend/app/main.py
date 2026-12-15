@@ -4,12 +4,22 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.api import api_router
 from app.core.config import settings
+from app.core.database import engine
+from app.core.migrations import run_safe_migrations
+from app.core.monitoring import PerformanceMonitorMiddleware
 
 app = FastAPI(
     title="DB Learning API",
     description="Hệ thống Cá nhân hóa Lộ trình Học tập môn Cơ sở Dữ liệu",
     version="1.0.0",
 )
+
+app.add_middleware(PerformanceMonitorMiddleware)
+
+
+@app.on_event("startup")
+def on_startup():
+    run_safe_migrations(engine)
 
 # Set all CORS enabled origins
 if settings.cors_origins_list:

@@ -42,6 +42,8 @@ class ActiveStudent(BaseModel):
     quizzes_taken: int
     avg_score: float
     total_hours: float
+    total_points: int = 0
+    badges_count: int = 0
     avatar_url: Optional[str] = None
 
 class PopularLesson(BaseModel):

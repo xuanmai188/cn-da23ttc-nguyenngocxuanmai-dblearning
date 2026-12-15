@@ -22,6 +22,22 @@ services:
     networks:
       - dblearning-network
 
+  # --- Redis Distributed Cache & Rate Limiter (Scaling 10k+ users) ---
+  redis:
+    image: redis:7-alpine
+    container_name: dblearning-redis
+    restart: always
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - dblearning-network
+
   # --- FastAPI Backend ---
   backend:
     build:
@@ -33,8 +49,10 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-dbuser}:${MYSQL_PASSWORD:-dbpassword}@mysql:3306/${MYSQL_DATABASE:-dblearning}
+      REDIS_URL: redis://redis:6379/0
       SECRET_KEY: ${SECRET_KEY:?Hay dat SECRET_KEY trong file .env}
       UVICORN_RELOAD: ${UVICORN_RELOAD:-}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-4}
       ALGORITHM: HS256
       ACCESS_TOKEN_EXPIRE_MINUTES: 1440
       CORS_ORIGINS: "http://localhost:3000,http://localhost:5173"
@@ -45,6 +63,13 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/system/health', timeout=3)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - dblearning-network
 

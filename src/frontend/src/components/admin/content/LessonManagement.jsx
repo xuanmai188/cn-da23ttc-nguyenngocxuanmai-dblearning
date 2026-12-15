@@ -1,7 +1,8 @@
 import React from 'react';
 import { useState, useEffect } from 'react';
 import { adminApi } from '../../../api/adminApi';
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon, PencilSquareIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { getYoutubeEmbedUrl } from '../../../utils/youtube';
+import { ChevronDownIcon, ChevronRightIcon, PlusIcon, PencilSquareIcon, TrashIcon, XMarkIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
 
 export default function LessonManagement() {
   const [items, setItems] = useState([]);
@@ -20,6 +21,7 @@ export default function LessonManagement() {
     content_type: 'document',
     difficulty: 'beginner',
     content_url: '',
+    video_url: '',
     content_body: '',
     estimated_minutes: 15,
     is_active: true
@@ -55,6 +57,7 @@ export default function LessonManagement() {
         content_type: item.content_type,
         difficulty: item.difficulty,
         content_url: item.content_url || '',
+        video_url: item.video_url || '',
         content_body: item.content_body || '',
         estimated_minutes: item.estimated_minutes || 15,
         is_active: item.is_active
@@ -68,6 +71,7 @@ export default function LessonManagement() {
         content_type: 'document',
         difficulty: 'beginner',
         content_url: '',
+        video_url: '',
         content_body: '',
         estimated_minutes: 15,
         is_active: true
@@ -83,11 +87,15 @@ export default function LessonManagement() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const payload = {
+      ...formData,
+      video_url: formData.video_url?.trim() || null,
+    };
     try {
       if (editingItem) {
-        await adminApi.updateItem(editingItem.id, formData);
+        await adminApi.updateItem(editingItem.id, payload);
       } else {
-        await adminApi.createItem(formData);
+        await adminApi.createItem(payload);
       }
       handleCloseModal();
       fetchData();
@@ -111,11 +119,6 @@ export default function LessonManagement() {
 
   const toggleTopic = (topicId) => {
     setExpandedTopics(prev => ({...prev, [topicId]: !prev[topicId]}));
-  };
-
-  const getTopicName = (id) => {
-    const t = topics.find(t => t.id === id);
-    return t ? t.name : 'Unknown';
   };
 
   if (loading) {
@@ -197,8 +200,18 @@ export default function LessonManagement() {
                             {topic.name}
                           </td>
                           <td className="px-6 py-4 text-sm text-slate-600">
-                            {item.content_type === 'document' && 'Tài liệu'}
-                            {item.content_type === 'video' && 'Video'}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                {item.content_type === 'document' && 'Tài liệu'}
+                                {item.content_type === 'video' && 'Video'}
+                              </span>
+                              {item.video_url && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-50 text-red-700 border border-red-200">
+                                  <PlayCircleIcon className="w-3.5 h-3.5" />
+                                  YouTube
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-6 py-4">
                             <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${item.is_active ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-800'}`}>
@@ -330,11 +343,31 @@ export default function LessonManagement() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Nội dung / Đường dẫn (Tùy chọn)</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Đường dẫn Video YouTube hướng dẫn (Tùy chọn)
+                </label>
+                <input
+                  type="url"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
+                  placeholder="https://www.youtube.com/watch?v=... hoặc https://youtu.be/..."
+                  value={formData.video_url}
+                  onChange={e => setFormData({...formData, video_url: e.target.value})}
+                />
+                {formData.video_url?.trim() && (
+                  <p className={`mt-1 text-xs ${getYoutubeEmbedUrl(formData.video_url) ? 'text-emerald-600' : 'text-amber-600'}`}>
+                    {getYoutubeEmbedUrl(formData.video_url)
+                      ? 'Link YouTube hợp lệ — video sẽ được nhúng trực tiếp vào trang bài học.'
+                      : 'Đường dẫn chưa đúng định dạng YouTube (hỗ trợ youtube.com/watch?v=..., youtu.be/..., youtube.com/embed/...).'}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Nội dung bài học (Markdown)</label>
                 <textarea
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono text-sm"
-                  rows={4}
-                  placeholder="Nhập nội dung bài học bằng Markdown hoặc dán link Youtube vào đây..."
+                  rows={5}
+                  placeholder="Nhập nội dung lý thuyết bài học bằng định dạng Markdown..."
                   value={formData.content_body}
                   onChange={e => setFormData({...formData, content_body: e.target.value})}
                 />

@@ -1,4 +1,3 @@
-﻿import React from 'react';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 
 export default function PreviewModal({ survey, questions, onClose }) {
@@ -9,7 +8,7 @@ export default function PreviewModal({ survey, questions, onClose }) {
       <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col animate-in fade-in zoom-in-95 duration-200">
         
         {/* Header (Admin specific, not visible to student) */}
-        <div className="bg-indigo-600 text-white px-6 py-3 rounded-t-2xl flex items-center justify-between shrink-0">
+        <div className="bg-primary-600 text-white px-6 py-3.5 rounded-t-2xl flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <span className="bg-white/20 text-xs px-2 py-1 rounded font-bold tracking-wider uppercase">Chế độ xem trước</span>
             <span className="font-medium">Đây là cách sinh viên sẽ nhìn thấy bài khảo sát</span>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { XMarkIcon, EnvelopeIcon, PhoneIcon, CalendarIcon, ClockIcon, BookOpenIcon, CheckBadgeIcon, ChartBarIcon, PencilIcon, LockClosedIcon, LockOpenIcon, KeyIcon, TrashIcon, ShieldExclamationIcon } from '@heroicons/react/24/outline';
+import { XMarkIcon, EnvelopeIcon, PhoneIcon, CalendarIcon, ClockIcon, BookOpenIcon, CheckBadgeIcon, ChartBarIcon, PencilIcon, LockClosedIcon, LockOpenIcon, TrashIcon, ShieldExclamationIcon } from '@heroicons/react/24/outline';
 import { adminApi } from '../../../api/adminApi';
 
 export default function UserDetailPanel({ user, onClose, onEdit, onDelete, onToggleActive }) {
@@ -58,15 +58,6 @@ export default function UserDetailPanel({ user, onClose, onEdit, onDelete, onTog
     }
   };
 
-  const handleResetPassword = async () => {
-    if (!window.confirm('Mật khẩu sẽ được đặt lại thành 123456. Bạn có chắc không?')) return;
-    try {
-      await adminApi.resetUserPassword(user.id);
-      alert('Đã đặt lại mật khẩu thành công!');
-    } catch (err) {
-      alert('Lỗi: ' + (err.response?.data?.detail || err.message));
-    }
-  };
 
   if (!user) return null;
 
@@ -261,7 +252,7 @@ export default function UserDetailPanel({ user, onClose, onEdit, onDelete, onTog
                   {history.length === 0 ? (
                     <p className="text-center text-sm text-slate-500 py-6 relative z-10 bg-white">Không có lịch sử hoạt động</p>
                   ) : (
-                    history.map((h, i) => (
+                    history.map((h) => (
                       <div key={h.id} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
                         <div className="flex items-center justify-center w-10 h-10 rounded-full border-4 border-white bg-slate-100 text-slate-500 shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10">
                           {h.target_type === 'quiz' ? <CheckBadgeIcon className="w-4 h-4 text-purple-500" /> : <BookOpenIcon className="w-4 h-4 text-blue-500" />}
