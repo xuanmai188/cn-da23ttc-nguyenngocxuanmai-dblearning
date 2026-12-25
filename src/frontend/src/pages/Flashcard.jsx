@@ -30,6 +30,7 @@ export default function Flashcard() {
   const [sessionResults, setSessionResults] = useState({}); // { [flashcardId]: { result, responseTimeMs } }
   const [cardStartTime, setCardStartTime] = useState(Date.now());
   const loggedCardsRef = useRef(new Set());
+  const sessionEndedRef = useRef(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -66,7 +67,8 @@ export default function Flashcard() {
   };
 
   const handleFinish = async () => {
-    if (session) {
+    if (session && !sessionEndedRef.current) {
+      sessionEndedRef.current = true;
       try {
         await learningApi.endSession(session.id);
       } catch (err) {
@@ -117,6 +119,15 @@ export default function Flashcard() {
         setCurrentIndex(c => c + 1);
       }, 220);
     } else {
+      // Tự động ghi nhận hoàn thành bộ thẻ và cộng XP ngay khi xong thẻ cuối
+      if (session && !sessionEndedRef.current) {
+        sessionEndedRef.current = true;
+        try {
+          await learningApi.endSession(session.id);
+        } catch (err) {
+          console.error("Lỗi khi ghi nhận hoàn thành bộ thẻ:", err);
+        }
+      }
       setIsSubmitting(false);
       setIsFinished(true);
     }

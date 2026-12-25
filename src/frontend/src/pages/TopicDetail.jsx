@@ -107,7 +107,7 @@ export default function TopicDetail() {
 
   const items = topic.items || [];
   const completedCount = items.filter(i => completedItems.includes(i.id)).length;
-  const percent = items.length > 0 ? Math.round((completedCount / items.length) * 100) : 0;
+  const percent = items.length > 0 ? Number(((completedCount / items.length) * 100).toFixed(1)) : 0;
   const missingPrereqs = topicMastery?.missing_prerequisite_details || [];
   const hasUnmetPrereq = Boolean(topicMastery && !topicMastery.prerequisites_met && missingPrereqs.length > 0);
   const firstMissingPrereq = missingPrereqs[0] || null;

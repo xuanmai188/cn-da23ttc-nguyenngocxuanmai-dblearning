@@ -20,6 +20,65 @@ def _now_vn() -> datetime:
     return datetime.utcnow() + VN_OFFSET
 
 
+def _upsert_pace_notification(
+    db: Session,
+    user_id: int,
+    title: str,
+    message: str,
+    notif_type: str = "info",
+    remind_after_days: int = 7,
+    bump_unread_on_remind: bool = True,
+):
+    """
+    Cập nhật hoặc tạo mới thông báo tiến độ học tập theo từng loại trạng thái:
+    - Tránh spam tạo hàng loạt thông báo trùng lặp mỗi 24 giờ khi học viên không đổi trạng thái.
+    - Luôn cập nhật nội dung mới nhất (thực tế % vs dự kiến %) trên bản ghi hiện có để không lệch số.
+    """
+    now = datetime.utcnow()
+    existing = (
+        db.query(Notification)
+        .filter(
+            Notification.user_id == user_id,
+            Notification.title == title,
+        )
+        .order_by(Notification.created_at.desc())
+        .first()
+    )
+    if not existing:
+        notif = Notification(
+            user_id=user_id,
+            title=title,
+            message=message,
+            type=notif_type,
+            is_read=False,
+        )
+        db.add(notif)
+        db.commit()
+        return
+
+    changed = False
+    if existing.message != message:
+        existing.message = message
+        changed = True
+    if existing.type != notif_type:
+        existing.type = notif_type
+        changed = True
+
+    # Chỉ nhắc lại (đánh dấu chưa đọc + làm mới thời gian) cho cảnh báo sau chu kỳ dài
+    if (
+        bump_unread_on_remind
+        and existing.is_read
+        and existing.created_at
+        and (now - existing.created_at) >= timedelta(days=remind_after_days)
+    ):
+        existing.is_read = False
+        existing.created_at = now
+        changed = True
+
+    if changed:
+        db.commit()
+
+
 def _ensure_student_notification(db: Session, user_id: int, title: str, message: str, notif_type: str = "info"):
     """Tạo thông báo cho sinh viên (chống trùng lặp cùng tiêu đề trong vòng 24 giờ)."""
     cutoff = datetime.utcnow() - timedelta(hours=24)
@@ -118,6 +177,8 @@ def build_study_plan_overview(db: Session, user_id: int, trigger_notifications: 
 
     # Mục 9 & 10: Tính thời lượng toàn khóa và từng chủ đề
     items_by_topic = defaultdict(list)
+    total_items = len(ordered_items)
+    completed_items = 0
     total_course_minutes = 0
     completed_minutes = 0
     remaining_items = []
@@ -133,6 +194,7 @@ def build_study_plan_overview(db: Session, user_id: int, trigger_notifications: 
         is_in_progress = (not is_completed) and (sess is not None and sess.status == "in_progress")
 
         if is_completed:
+            completed_items += 1
             completed_minutes += mins
         else:
             t_name = topic_map[it.topic_id].name if it.topic_id in topic_map else f"Chủ đề {it.topic_id}"
@@ -172,7 +234,8 @@ def build_study_plan_overview(db: Session, user_id: int, trigger_notifications: 
                 t_comp_items += 1
                 t_comp_mins += it.estimated_minutes or 15
 
-        t_pct = round((t_comp_mins / t_total_mins) * 100.0, 1) if t_total_mins > 0 else 0.0
+        # Đồng bộ công thức % tiến độ theo số học liệu hoàn thành (khớp 100% với Lộ trình & Chủ đề)
+        t_pct = round((t_comp_items / len(t_items)) * 100.0, 1) if t_items else 0.0
         topic_durations.append(
             {
                 "topic_id": t.id,
@@ -203,12 +266,15 @@ def build_study_plan_overview(db: Session, user_id: int, trigger_notifications: 
     estimated_weeks_to_finish = round(remaining_hours / max(plan.hours_per_week, 0.5), 1)
 
     # Mục 12: So sánh tiến độ thực tế vs dự kiến
-    actual_pct = round((completed_minutes / total_course_minutes) * 100.0, 1) if total_course_minutes > 0 else 0.0
+    # Đồng bộ tiến độ thực tế (%) = (số học liệu đã hoàn thành / tổng số học liệu) * 100
+    # để khớp hoàn toàn với Lộ trình học tập (/my-path) và Chủ đề học tập (/topics).
+    actual_pct = round((completed_items / total_items) * 100.0, 1) if total_items > 0 else 0.0
     total_span_secs = max((target_dt - start_dt).total_seconds(), 86400.0)
     elapsed_secs = max(0.0, (now_utc - start_dt).total_seconds())
     expected_pct = round(min(100.0, (elapsed_secs / total_span_secs) * 100.0), 1)
     delta_pct = round(actual_pct - expected_pct, 1)
 
+    is_past_deadline = now_utc > target_dt
     remaining_days = max(0, (target_dt - now_utc).days)
     remaining_weeks = max(remaining_days / 7.0, 0.25)
     required_hours_per_week = round(remaining_hours / remaining_weeks, 1) if remaining_hours > 0 else 0.0
@@ -225,78 +291,98 @@ def build_study_plan_overview(db: Session, user_id: int, trigger_notifications: 
         pace_status = "completed"
         pace_label = "Đã hoàn thành khóa học"
         action_type = "none"
-        pace_msg = "Chúc mừng! Bạn đã hoàn thành toàn bộ học liệu trong kế hoạch môn Cơ sở dữ liệu."
+        pace_msg = (
+            f"Chúc mừng! Bạn đã hoàn thành toàn bộ {total_items}/{total_items} học liệu "
+            "trong kế hoạch môn Cơ sở dữ liệu."
+        )
     elif delta_pct >= 10.0:
         pace_status = "ahead"
         pace_label = "Vượt tiến độ dự kiến"
         action_type = "accelerate"
         pace_msg = (
-            f"Tuyệt vời! Bạn đang vượt kế hoạch +{delta_pct}%. "
+            f"Tuyệt vời! Tiến độ thực tế đạt {actual_pct}% ({completed_items}/{total_items} học liệu), "
+            f"cao hơn tiến độ dự kiến {expected_pct}% là +{delta_pct} điểm %. "
             "Bạn có thể thử thách sớm các nội dung nâng cao bên dưới hoặc rút ngắn ngày hoàn thành mục tiêu."
         )
         if trigger_notifications:
-            _ensure_student_notification(
+            _upsert_pace_notification(
                 db,
                 user_id,
                 title="Chúc mừng: Bạn đang vượt tiến độ học tập!",
-                message=f"Tiến độ thực tế của bạn đạt {actual_pct}% (vượt +{delta_pct}% so với kế hoạch). Hãy khám phá thêm bài học nâng cao nhé!",
+                message=(
+                    f"Tiến độ thực tế đạt {actual_pct}% ({completed_items}/{total_items} học liệu) "
+                    f"so với kế hoạch dự kiến {expected_pct}% (nhanh hơn +{delta_pct} điểm %). "
+                    "Hãy khám phá thêm bài học nâng cao nhé!"
+                ),
                 notif_type="success",
+                bump_unread_on_remind=False,
             )
     elif (
         delta_pct <= -25.0
         or (effective_inactivity_days is not None and effective_inactivity_days >= 4 and delta_pct < 0 and remaining_minutes > 0)
         or (effective_inactivity_days is not None and effective_inactivity_days >= 14 and remaining_minutes > 0)
-        or (remaining_days == 0 and remaining_minutes > 0)
+        or (is_past_deadline and remaining_minutes > 0)
     ):
         pace_status = "at_risk"
         pace_label = "Nguy cơ trễ tiến độ"
         action_type = "alert"
         if days_since_last is not None and days_since_last >= 4 and delta_pct < 0:
             pace_msg = (
-                f"Bạn đã gián đoạn học {days_since_last} ngày và chậm hơn kế hoạch {abs(delta_pct)}%. "
-                "Hãy bấm 'Phân bổ lại kế hoạch' để điều chỉnh lộ trình vừa sức và quay lại nhịp học ngay."
+                f"Bạn đã gián đoạn học {days_since_last} ngày; tiến độ thực tế đạt {actual_pct}% "
+                f"({completed_items}/{total_items} học liệu) so với dự kiến {expected_pct}% "
+                f"(chậm {abs(delta_pct)} điểm %). Hãy bấm 'Phân bổ lại kế hoạch' để điều chỉnh lộ trình vừa sức."
             )
         elif days_since_last is not None and days_since_last >= 14:
             pace_msg = (
-                f"Bạn đã gián đoạn học {days_since_last} ngày (tiến độ hiện tại {actual_pct}%). "
-                "Hãy quay lại nhịp học hoặc bấm 'Phân bổ lại kế hoạch' để giữ vững mục tiêu."
+                f"Bạn đã gián đoạn học {days_since_last} ngày (tiến độ hiện tại {actual_pct}% "
+                f"so với dự kiến {expected_pct}%). Hãy quay lại nhịp học hoặc bấm 'Phân bổ lại kế hoạch' để giữ vững mục tiêu."
             )
         else:
             pace_msg = (
-                f"Tiến độ thực tế ({actual_pct}%) đang chậm đáng kể so với dự kiến ({expected_pct}%). "
+                f"Tiến độ thực tế đạt {actual_pct}% ({completed_items}/{total_items} học liệu), "
+                f"chậm {abs(delta_pct)} điểm % so với dự kiến {expected_pct}%. "
                 f"Để kịp mục tiêu cần khoảng {required_hours_per_week} giờ/tuần, hoặc bạn có thể tự động phân bổ lại kế hoạch."
             )
         if trigger_notifications:
-            _ensure_student_notification(
+            _upsert_pace_notification(
                 db,
                 user_id,
                 title="Cảnh báo nguy cơ trễ tiến độ học tập",
                 message=pace_msg,
                 notif_type="warning",
+                remind_after_days=7,
+                bump_unread_on_remind=True,
             )
     elif delta_pct <= -10.0:
         pace_status = "behind"
         pace_label = "Chậm hơn kế hoạch"
         action_type = "rebalance"
         pace_msg = (
-            f"Bạn đang chậm {abs(delta_pct)}% so với tiến độ dự kiến ({expected_pct}%). "
+            f"Tiến độ thực tế đạt {actual_pct}% ({completed_items}/{total_items} học liệu), "
+            f"chậm {abs(delta_pct)} điểm % so với dự kiến {expected_pct}%. "
             "Hãy dành thêm một chút thời gian trong tuần này hoặc bấm 'Phân bổ lại kế hoạch' để cập nhật lịch học."
         )
         if trigger_notifications:
-            _ensure_student_notification(
+            _upsert_pace_notification(
                 db,
                 user_id,
                 title="Nhắc nhở tiến độ học tập",
-                message=f"Bạn đang chậm {abs(delta_pct)}% so với kế hoạch. Vào mục Kế hoạch học tập để xem bài cần học hôm nay.",
+                message=(
+                    f"Tiến độ thực tế đạt {actual_pct}% ({completed_items}/{total_items} học liệu), "
+                    f"chậm {abs(delta_pct)} điểm % so với kế hoạch dự kiến {expected_pct}%. "
+                    "Vào mục Kế hoạch học tập để xem bài cần học hôm nay."
+                ),
                 notif_type="info",
+                remind_after_days=7,
+                bump_unread_on_remind=True,
             )
     else:
         pace_status = "on_track"
         pace_label = "Đúng tiến độ"
         action_type = "none"
         pace_msg = (
-            f"Bạn đang duy trì nhịp học ổn định ({actual_pct}% so với dự kiến {expected_pct}%). "
-            f"Tiếp tục giữ mức {plan.hours_per_week} giờ/tuần để hoàn thành đúng mục tiêu!"
+            f"Bạn đang duy trì nhịp học ổn định: thực tế {actual_pct}% ({completed_items}/{total_items} học liệu) "
+            f"so với dự kiến {expected_pct}%. Tiếp tục giữ mức {plan.hours_per_week} giờ/tuần để hoàn thành đúng mục tiêu!"
         )
 
     # Mục 11: Phân bổ các học liệu còn lại theo Ngày / Tuần / Tháng

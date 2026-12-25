@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
-from app.core.cache import cache_get_json, cache_set_json
+from app.core.cache import cache_get_json, cache_set_json, cache_delete_prefix
 
 from app.models.models import (
     User,
@@ -150,11 +150,12 @@ def sync_user_gamification(db: Session, user_id: int):
     profile = db.query(LearningProfile).filter(LearningProfile.user_id == user_id).first()
 
     # 1. Cộng điểm hoàn thành bài học & Flashcard
+    points_added = 0
     for s in sessions:
         if not s.item:
             continue
         if s.item.content_type == "flashcard_set":
-            _award_points_once(
+            points_added += _award_points_once(
                 db,
                 existing_refs,
                 rules_map,
@@ -165,7 +166,7 @@ def sync_user_gamification(db: Session, user_id: int):
                 created_at=s.ended_at or s.started_at,
             )
         elif s.item.content_type != "quiz":
-            _award_points_once(
+            points_added += _award_points_once(
                 db,
                 existing_refs,
                 rules_map,
@@ -176,8 +177,9 @@ def sync_user_gamification(db: Session, user_id: int):
                 created_at=s.ended_at or s.started_at,
             )
 
-    # 2. Cộng điểm Quiz (vượt qua, xuất sắc >= 80đ, và tiến bộ rõ rệt +15đ)
+    # 2. Cộng điểm Quiz (vượt qua, xuất sắc >= 80đ, tiến bộ rõ rệt +15đ và củng cố mục tiêu nhỏ)
     quiz_by_topic = defaultdict(list)
+    failed_quiz_time_by_topic = {}
     high_quiz_ids = set()
     for qr in quiz_results:
         if not qr.quiz or not qr.quiz.item:
@@ -186,8 +188,13 @@ def sync_user_gamification(db: Session, user_id: int):
         tid = qr.quiz.item.topic_id
         quiz_by_topic[tid].append((qr.score, qr.taken_at, topic_name_map.get(tid, f"Chủ đề {tid}")))
 
+        if (not qr.is_passed or qr.score < 60) and qr.taken_at:
+            prev_t = failed_quiz_time_by_topic.get(tid)
+            if prev_t is None or qr.taken_at > prev_t:
+                failed_quiz_time_by_topic[tid] = qr.taken_at
+
         if qr.is_passed:
-            _award_points_once(
+            points_added += _award_points_once(
                 db,
                 existing_refs,
                 rules_map,
@@ -199,7 +206,7 @@ def sync_user_gamification(db: Session, user_id: int):
             )
         if qr.score >= 80:
             high_quiz_ids.add(qr.quiz_id)
-            _award_points_once(
+            points_added += _award_points_once(
                 db,
                 existing_refs,
                 rules_map,
@@ -210,39 +217,63 @@ def sync_user_gamification(db: Session, user_id: int):
                 created_at=qr.taken_at,
             )
 
-    # Mục 19: Ghi nhận người học tiến bộ (lần đầu < 60đ hoặc cải thiện >= 15đ ở lần sau)
+    # 2.5. Mục tiêu nhỏ vừa sức (micro_goal_completed):
+    # Cộng thưởng khi học viên hoàn thành 1 bài học / Flashcard củng cố thuộc chủ đề từng làm Quiz chưa đạt (sau thời điểm chưa đạt)
+    for s in sessions:
+        if not s.item or s.item.content_type == "quiz":
+            continue
+        tid = s.item.topic_id
+        fail_ts = failed_quiz_time_by_topic.get(tid)
+        done_ts = s.ended_at or s.started_at
+        if fail_ts and done_ts and done_ts > fail_ts:
+            tname = topic_name_map.get(tid, f"Chủ đề {tid}")
+            points_added += _award_points_once(
+                db,
+                existing_refs,
+                rules_map,
+                user_id,
+                rule_key="micro_goal_completed",
+                reason=f"Hoàn thành mục tiêu củng cố chủ đề '{tname}': {s.item.title}",
+                reference_key=f"micro_remedial:{tid}",
+                created_at=done_ts,
+            )
+
+    # Mục 19: Ghi nhận người học tiến bộ (cải thiện >= 15đ ở lần thi sau)
     improved_topics = []
     for tid, attempts in quiz_by_topic.items():
         if len(attempts) >= 2:
             first_score = attempts[0][0]
             best_later = max(a[0] for a in attempts[1:])
-            delta = round(best_later - first_score, 1)
-            if delta >= 15.0:
+            latest_score = attempts[-1][0]
+            delta_best = round(best_later - first_score, 1)
+            if delta_best >= 15.0:
                 tname = attempts[-1][2]
-                improved_topics.append(
-                    {
-                        "topic_name": tname,
-                        "first_score": round(first_score, 1),
-                        "latest_score": round(best_later, 1),
-                        "improvement_delta": delta,
-                    }
-                )
-                _award_points_once(
+                points_added += _award_points_once(
                     db,
                     existing_refs,
                     rules_map,
                     user_id,
                     rule_key="quiz_improvement",
-                    reason=f"Tiến bộ vượt bậc (+{delta}đ) ở chủ đề '{tname}'",
+                    reason=f"Tiến bộ vượt bậc (+{delta_best}đ) ở chủ đề '{tname}'",
                     reference_key=f"quiz_improve:topic_{tid}",
                     created_at=attempts[-1][1],
                 )
+                # Chỉ hiển thị thẻ nổi bật tiến bộ khi kết quả gần nhất đã đạt (>= 60đ) và cao hơn lần đầu
+                if latest_score >= 60 and latest_score > first_score:
+                    improved_topics.append(
+                        {
+                            "topic_name": tname,
+                            "first_score": round(first_score, 1),
+                            "latest_score": round(latest_score, 1),
+                            "improvement_delta": round(latest_score - first_score, 1),
+                        }
+                    )
 
     # 3. Cộng điểm chuỗi ngày học liên tiếp
     streak = profile.learning_streak if profile else 0
     for milestone in (3, 7, 14):
         if streak >= milestone:
-            _award_points_once(
+            points_added += _award_points_once(
                 db,
                 existing_refs,
                 rules_map,
@@ -311,15 +342,21 @@ def sync_user_gamification(db: Session, user_id: int):
         except IntegrityError:
             db.rollback()
 
+    # Làm mới cache Redis của bảng xếp hạng ngay khi có thay đổi điểm hoặc danh hiệu
+    if points_added > 0 or newly_awarded:
+        cache_delete_prefix("lb:top:")
+
     return improved_topics
 
 
 def _build_micro_goals(db: Session, user_id: int, profile: LearningProfile = None) -> list:
     """
     Mục 20 – Khuyến khích người học yếu / người mới:
-    Tạo ra tối đa 3 mục tiêu nhỏ vừa sức (bài cơ bản / flashcard / ôn chủ đề yếu) kèm phần thưởng XP.
+    Tạo ra tối đa 3 mục tiêu nhỏ vừa sức LUÔN trỏ tới học liệu CHƯA HOÀN THÀNH (hoặc Quiz cần thi lại),
+    hiển thị đúng điểm thưởng thực tế và tự cập nhật/biến mất ngay sau khi người học hoàn thành.
     """
     masteries = get_topic_mastery_breakdown(db, user_id, profile)
+    mastery_by_tid = {m["topic_id"]: m for m in masteries}
     weak_topics = [m for m in masteries if m["status"] == "weak"]
     in_prog_topics = [m for m in masteries if m["status"] in ("in_progress", "not_started")]
 
@@ -329,44 +366,94 @@ def _build_micro_goals(db: Session, user_id: int, profile: LearningProfile = Non
         .filter(LearningSession.user_id == user_id, LearningSession.status == "completed")
         .all()
     }
+    passed_quiz_items = {
+        row[0]
+        for row in db.query(Quiz.item_id)
+        .join(QuizResult, QuizResult.quiz_id == Quiz.id)
+        .filter(QuizResult.user_id == user_id, QuizResult.is_passed == True)
+        .all()
+    }
+    completed_all = completed_sessions.union(passed_quiz_items)
+
+    earned_refs = {
+        row[0]
+        for row in db.query(PointTransaction.reference_key)
+        .filter(PointTransaction.user_id == user_id)
+        .all()
+    }
+
+    rules_map = {r.rule_key: r.points for r in db.query(PointRule).filter(PointRule.is_active == True).all()}
+    lesson_pts = rules_map.get("lesson_completed", 25)
+    fc_pts = rules_map.get("flashcard_completed", 20)
+    micro_pts = rules_map.get("micro_goal_completed", 35)
+    quiz_pass_pts = rules_map.get("quiz_passed", 40)
 
     goals = []
 
-    # Mục tiêu 1: Nếu có chủ đề yếu -> củng cố 1 bài cơ bản/flashcard ở chủ đề yếu đó
-    if weak_topics:
-        wt = weak_topics[0]
-        easy_item = (
+    # Mục tiêu 1: Củng cố chủ đề yếu — CHỈ gợi ý học liệu CHƯA HOÀN THÀNH (hoặc Quiz thi lại nếu đã học hết tài liệu)
+    for wt in weak_topics:
+        tid = wt["topic_id"]
+        remedial_ref = f"micro_remedial:{tid}"
+        uncompleted_remedial = (
             db.query(LearningItem)
             .filter(
-                LearningItem.topic_id == wt["topic_id"],
+                LearningItem.topic_id == tid,
                 LearningItem.is_active == True,
                 LearningItem.content_type.in_(["document", "flashcard_set"]),
+                ~LearningItem.id.in_(completed_all) if completed_all else True,
             )
             .order_by(LearningItem.id.asc())
             .first()
         )
-        target_route = f"/topics/{wt['topic_id']}"
-        if easy_item:
-            target_route = (
-                f"/flashcard/{easy_item.id}"
-                if easy_item.content_type == "flashcard_set"
-                else f"/learning/{easy_item.id}"
-            )
-        goals.append(
-            {
-                "id": f"remedial_{wt['topic_id']}",
-                "title": f"Ôn nhẹ chủ đề '{wt['topic_name']}'",
-                "description": "Đọc lại 1 bài nền tảng hoặc 1 bộ Flashcard ngắn để củng cố kiến thức còn hổng.",
-                "target_route": target_route,
-                "reward_points": 35,
-                "progress_percent": min(100, wt["mastery_percent"]),
-                "completed": False,
-                "tag": "Củng cố vừa sức",
-            }
-        )
 
-    # Mục tiêu 2: Hoàn thành 1 bộ Flashcard ngắn (5-10 phút)
-    next_fc = (
+        if uncompleted_remedial and remedial_ref not in earned_refs:
+            is_fc = uncompleted_remedial.content_type == "flashcard_set"
+            base_pts = fc_pts if is_fc else lesson_pts
+            target_route = f"/flashcard/{uncompleted_remedial.id}" if is_fc else f"/learning/{uncompleted_remedial.id}"
+            goals.append(
+                {
+                    "id": f"remedial_{tid}_{uncompleted_remedial.id}",
+                    "title": f"Ôn nhẹ: {uncompleted_remedial.title}",
+                    "description": f"Hoàn thành bài củng cố chủ đề '{wt['topic_name']}' (~{uncompleted_remedial.estimated_minutes or 15} phút) để nhận +{base_pts} XP bài học và +{micro_pts} XP thưởng củng cố.",
+                    "target_route": target_route,
+                    "reward_points": base_pts + micro_pts,
+                    "progress_percent": min(100, wt["mastery_percent"]),
+                    "completed": False,
+                    "tag": "Củng cố vừa sức",
+                }
+            )
+            break
+
+        # Nếu đã hoàn thành mục tiêu ôn lý thuyết của chủ đề yếu -> đề xuất thi lại Quiz để thoát trạng thái yếu
+        topic_quiz = (
+            db.query(LearningItem)
+            .filter(
+                LearningItem.topic_id == tid,
+                LearningItem.is_active == True,
+                LearningItem.content_type == "quiz",
+            )
+            .first()
+        )
+        if topic_quiz:
+            quiz_obj = db.query(Quiz).filter(Quiz.item_id == topic_quiz.id).first()
+            already_passed_once = quiz_obj and f"quiz_pass:{quiz_obj.id}" in earned_refs
+            reward_xp = rules_map.get("quiz_improvement", 60) if already_passed_once else quiz_pass_pts
+            goals.append(
+                {
+                    "id": f"retake_quiz_{tid}_{topic_quiz.id}",
+                    "title": f"Thi lại cải thiện: {topic_quiz.title}",
+                    "description": f"Bạn đã ôn tập chủ đề '{wt['topic_name']}'. Đạt ≥ 60đ để thoát trạng thái cần ôn tập và cập nhật hồ sơ năng lực!",
+                    "target_route": f"/quiz/{topic_quiz.id}",
+                    "reward_points": reward_xp,
+                    "progress_percent": min(100, wt["mastery_percent"]),
+                    "completed": False,
+                    "tag": "Vượt chủ đề yếu",
+                }
+            )
+            break
+
+    # Mục tiêu 2: Hoàn thành 1 bộ Flashcard chưa học (ưu tiên chủ đề đã mở khóa tiên quyết)
+    all_fcs = (
         db.query(LearningItem)
         .filter(
             LearningItem.is_active == True,
@@ -375,36 +462,56 @@ def _build_micro_goals(db: Session, user_id: int, profile: LearningProfile = Non
         .order_by(LearningItem.id.asc())
         .all()
     )
-    unlearned_fc = next((f for f in next_fc if f.id not in completed_sessions), None)
+    unlearned_fcs = [f for f in all_fcs if f.id not in completed_all]
+    unlearned_fc = next(
+        (f for f in unlearned_fcs if mastery_by_tid.get(f.topic_id, {}).get("prerequisites_met", True)),
+        unlearned_fcs[0] if unlearned_fcs else None,
+    )
     if unlearned_fc:
+        est_mins = unlearned_fc.estimated_minutes or 15
         goals.append(
             {
                 "id": f"micro_fc_{unlearned_fc.id}",
                 "title": f"Luyện nhanh: {unlearned_fc.title}",
-                "description": f"Chỉ mất khoảng {unlearned_fc.estimated_minutes or 10} phút để ghi nhớ các khái niệm cốt lõi.",
+                "description": f"Chỉ mất khoảng {est_mins} phút để ghi nhớ các khái niệm cốt lõi và nhận ngay +{fc_pts} XP.",
                 "target_route": f"/flashcard/{unlearned_fc.id}",
-                "reward_points": 20,
+                "reward_points": fc_pts,
                 "progress_percent": 0,
                 "completed": False,
-                "tag": "Mục tiêu 10 phút",
+                "tag": f"Ôn nhanh {est_mins} phút",
             }
         )
 
-    # Mục tiêu 3: Tiếp tục 1 chủ đề đang học hoặc mở đầu 1 bài cơ bản
-    if in_prog_topics and len(goals) < 3:
-        tp = in_prog_topics[0]
-        goals.append(
-            {
-                "id": f"step_topic_{tp['topic_id']}",
-                "title": f"Hoàn thành thêm 1 bài trong '{tp['topic_name']}'",
-                "description": f"Bạn đã xong {tp['completed_items']}/{tp['total_items']} học liệu của chủ đề này.",
-                "target_route": f"/topics/{tp['topic_id']}",
-                "reward_points": 25,
-                "progress_percent": tp["mastery_percent"],
-                "completed": tp["completed_items"] >= tp["total_items"] and tp["total_items"] > 0,
-                "tag": "Từng bước tiến bộ",
-            }
-        )
+    # Mục tiêu 3: Trỏ trực tiếp tới 1 bài học CHƯA HOÀN THÀNH trong chủ đề đang học (đã đủ tiên quyết)
+    if len(goals) < 3:
+        for tp in in_prog_topics:
+            if not tp.get("prerequisites_met", True):
+                continue
+            next_doc = (
+                db.query(LearningItem)
+                .filter(
+                    LearningItem.topic_id == tp["topic_id"],
+                    LearningItem.is_active == True,
+                    LearningItem.content_type == "document",
+                    ~LearningItem.id.in_(completed_all) if completed_all else True,
+                )
+                .order_by(LearningItem.id.asc())
+                .first()
+            )
+            if next_doc and not any(g["target_route"] == f"/learning/{next_doc.id}" for g in goals):
+                goals.append(
+                    {
+                        "id": f"step_item_{next_doc.id}",
+                        "title": f"Học tiếp: {next_doc.title}",
+                        "description": f"Thuộc '{tp['topic_name']}' ({tp['completed_items']}/{tp['total_items']} học liệu đã xong). Hoàn thành để nhận +{lesson_pts} XP.",
+                        "target_route": f"/learning/{next_doc.id}",
+                        "reward_points": lesson_pts,
+                        "progress_percent": tp["mastery_percent"],
+                        "completed": False,
+                        "tag": "Từng bước tiến bộ",
+                    }
+                )
+                break
 
     return goals[:3]
 

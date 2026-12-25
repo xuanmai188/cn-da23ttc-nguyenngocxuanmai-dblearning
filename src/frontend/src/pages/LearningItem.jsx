@@ -4,7 +4,7 @@ import { recommendationApi } from '../api/recommendationApi';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
-import rehypeSanitize from 'rehype-sanitize';
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { 
   ArrowLeftIcon, 
@@ -21,6 +21,28 @@ import { CheckCircleIcon as CheckCircleSolid } from '@heroicons/react/24/solid';
 import { Breadcrumbs } from '../components/common/UIComponents';
 import { getYoutubeEmbedUrl } from '../utils/youtube';
 
+const LESSON_SANITIZE_SCHEMA = {
+  ...defaultSchema,
+  tagNames: Array.from(new Set([...(defaultSchema.tagNames || []), 'details', 'summary'])),
+  attributes: {
+    ...(defaultSchema.attributes || {}),
+    '*': Array.from(new Set([...(defaultSchema.attributes?.['*'] || []), 'className'])),
+  },
+};
+
+function normalizeLessonMarkdown(raw) {
+  if (!raw) return '';
+  // Chuẩn hóa khối <details>...</details> có chứa HTML thụt lề 4 khoảng trắng sau dòng trống
+  // để CommonMark không hiểu nhầm các thẻ HTML là khối mã nguồn (<pre><code>).
+  return raw.replace(/<details[\s\S]*?<\/details>/gi, (block) =>
+    block
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .join('\n')
+  );
+}
+
 export default function LearningItem() {
   const { itemId } = useParams();
   const navigate = useNavigate();
@@ -29,8 +51,12 @@ export default function LearningItem() {
   const [loading, setLoading] = useState(true);
   const [isCompleting, setIsCompleting] = useState(false);
   const [isDone, setIsDone] = useState(false);
+  const [alreadyCompleted, setAlreadyCompleted] = useState(false);
 
   useEffect(() => {
+    setIsDone(false);
+    setAlreadyCompleted(false);
+    setIsCompleting(false);
     const fetchItem = async () => {
       try {
         const data = await learningApi.getLearningItem(itemId);
@@ -48,6 +74,10 @@ export default function LearningItem() {
         recommendationApi.trackItemClick(itemId).catch(() => {});
         const sess = await learningApi.startSession(itemId);
         setSession(sess);
+        if (sess?.status === 'completed') {
+          setIsDone(true);
+          setAlreadyCompleted(true);
+        }
       } catch (err) {
         console.error("Lỗi khi tải bài học:", err);
       } finally {
@@ -61,6 +91,11 @@ export default function LearningItem() {
   const youtubeEmbedUrl = useMemo(
     () => getYoutubeEmbedUrl(item?.video_url),
     [item?.video_url]
+  );
+
+  const normalizedContentBody = useMemo(
+    () => normalizeLessonMarkdown(item?.content_body),
+    [item?.content_body]
   );
 
   // Extract table of contents from markdown headings
@@ -171,10 +206,17 @@ export default function LearningItem() {
 
             <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
               <span>Trạng thái phiên học:</span>
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Đang học
-              </span>
+              {isDone ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                  <CheckCircleSolid className="w-3.5 h-3.5 text-emerald-600" />
+                  Đã hoàn thành
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 font-semibold text-primary-700">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary-500 animate-pulse" />
+                  Đang học
+                </span>
+              )}
             </div>
           </div>
 
@@ -268,10 +310,13 @@ export default function LearningItem() {
             )}
 
             {/* Markdown Content */}
-            <div className="prose prose-slate prose-headings:font-bold prose-headings:text-slate-900 prose-p:leading-relaxed prose-p:text-slate-700 prose-code:text-primary-700 prose-code:bg-primary-50/80 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:font-mono prose-code:before:content-none prose-code:after:content-none prose-pre:bg-slate-900 prose-pre:text-slate-100 prose-table:border prose-table:border-slate-200 prose-th:bg-slate-50 prose-th:p-2.5 prose-td:p-2.5 max-w-none text-sm sm:text-base">
-              {item.content_body ? (
-                <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, rehypeSanitize]}>
-                  {item.content_body}
+            <div className="prose prose-slate prose-headings:font-bold prose-headings:text-slate-900 prose-p:leading-relaxed prose-p:text-slate-700 prose-code:text-primary-700 prose-code:bg-primary-50/80 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:font-mono prose-code:before:content-none prose-code:after:content-none prose-pre:bg-slate-900 prose-pre:text-slate-100 prose-table:border prose-table:border-slate-200 prose-th:bg-slate-50 prose-th:p-2.5 prose-td:p-2.5 [&_details]:rounded-2xl [&_details]:border [&_details]:border-slate-200 [&_details]:bg-slate-50/90 [&_details]:p-4 [&_details]:my-5 [&_summary]:font-bold [&_summary]:text-slate-800 [&_summary]:cursor-pointer [&_summary]:select-none max-w-none text-sm sm:text-base">
+              {normalizedContentBody ? (
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  rehypePlugins={[rehypeRaw, [rehypeSanitize, LESSON_SANITIZE_SCHEMA]]}
+                >
+                  {normalizedContentBody}
                 </ReactMarkdown>
               ) : (
                 <div className="py-12 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
@@ -324,8 +369,12 @@ export default function LearningItem() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Mức độ:</span>
-                <span className="font-semibold text-slate-800 uppercase">
-                  {item.difficulty || 'Cơ bản'}
+                <span className="font-semibold text-slate-800">
+                  {item.difficulty === 'advanced'
+                    ? 'Nâng cao'
+                    : item.difficulty === 'intermediate'
+                    ? 'Trung cấp'
+                    : 'Cơ bản'}
                 </span>
               </div>
             </div>
@@ -342,7 +391,7 @@ export default function LearningItem() {
               {isDone ? (
                 <>
                   <CheckCircleSolid className="w-5 h-5 text-white" />
-                  <span>Đã ghi nhận hoàn thành!</span>
+                  <span>{alreadyCompleted ? 'Bạn đã hoàn thành bài này' : 'Đã ghi nhận hoàn thành!'}</span>
                 </>
               ) : isCompleting ? (
                 <>

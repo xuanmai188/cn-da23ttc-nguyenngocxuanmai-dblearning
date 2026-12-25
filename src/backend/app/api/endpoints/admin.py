@@ -1098,15 +1098,24 @@ def get_full_statistics(
     total_users = db.query(User).count()
     total_items = db.query(LearningItemModel).filter(LearningItemModel.is_active == True).count()
     
-    # Active users in period (users with learning session, quiz result, or rec interaction)
-    session_uids = [r[0] for r in db.query(LearningSession.user_id).filter(
+    # Active users in period (chỉ tính tài khoản sinh viên có phiên học, làm quiz hoặc nhấp gợi ý)
+    session_uids = [r[0] for r in db.query(LearningSession.user_id).join(
+        User, User.id == LearningSession.user_id
+    ).filter(
+        User.role == "student",
         LearningSession.started_at >= start_dt, LearningSession.started_at <= end_dt
     ).distinct().all()]
-    quiz_uids = [r[0] for r in db.query(QuizResult.user_id).filter(
+    quiz_uids = [r[0] for r in db.query(QuizResult.user_id).join(
+        User, User.id == QuizResult.user_id
+    ).filter(
+        User.role == "student",
         QuizResult.taken_at >= start_dt, QuizResult.taken_at <= end_dt
     ).distinct().all()]
     from app.models.models import Recommendation
-    rec_uids = [r[0] for r in db.query(Recommendation.user_id).filter(
+    rec_uids = [r[0] for r in db.query(Recommendation.user_id).join(
+        User, User.id == Recommendation.user_id
+    ).filter(
+        User.role == "student",
         Recommendation.is_clicked == True,
         Recommendation.clicked_at >= start_dt,
         Recommendation.clicked_at <= end_dt
@@ -1158,20 +1167,29 @@ def get_full_statistics(
     quizzes = db.query(LearningItemModel).filter(LearningItemModel.content_type == 'quiz', LearningItemModel.is_active == True).count()
     flashcards = db.query(LearningItemModel).filter(LearningItemModel.content_type == 'flashcard_set', LearningItemModel.is_active == True).count()
 
-    # 5. Recommendation Effectiveness (Period based)
-    total_recs = db.query(Recommendation).filter(
+    # 5. Recommendation Effectiveness (Period based - chỉ tính sinh viên)
+    total_recs = db.query(Recommendation).join(
+        User, User.id == Recommendation.user_id
+    ).filter(
+        User.role == "student",
         Recommendation.generated_at >= start_dt, Recommendation.generated_at <= end_dt
     ).count()
-    clicked_recs = db.query(Recommendation).filter(
+    clicked_recs = db.query(Recommendation).join(
+        User, User.id == Recommendation.user_id
+    ).filter(
+        User.role == "student",
         Recommendation.is_clicked == True,
         Recommendation.clicked_at >= start_dt, Recommendation.clicked_at <= end_dt
     ).count()
     click_rate = round(clicked_recs / total_recs * 100, 1) if total_recs > 0 else None
 
     completed_recs = db.query(Recommendation).join(
+        User, User.id == Recommendation.user_id
+    ).join(
         LearningSession,
         (Recommendation.user_id == LearningSession.user_id) & (Recommendation.item_id == LearningSession.item_id)
     ).filter(
+        User.role == "student",
         Recommendation.is_clicked == True,
         Recommendation.clicked_at >= start_dt,
         Recommendation.clicked_at <= end_dt,

@@ -49,7 +49,12 @@ def get_learning_activity(
     db: Session = Depends(deps.get_db),
     current_admin: User = Depends(deps.get_current_active_admin)
 ):
-    q = db.query(LearningSession).join(LearningItem, LearningSession.item_id == LearningItem.id)
+    q = (
+        db.query(LearningSession)
+        .join(LearningItem, LearningSession.item_id == LearningItem.id)
+        .join(User, User.id == LearningSession.user_id)
+        .filter(User.role == "student")
+    )
     q = apply_filters(q, LearningSession, LearningSession.started_at, start_date, end_date)
     
     if topic_id:
@@ -239,7 +244,11 @@ def get_recommendation_reports(
     db: Session = Depends(deps.get_db),
     current_admin: User = Depends(deps.get_current_active_admin)
 ):
-    q = db.query(Recommendation)
+    q = (
+        db.query(Recommendation)
+        .join(User, User.id == Recommendation.user_id)
+        .filter(User.role == "student")
+    )
     q = apply_filters(q, Recommendation, Recommendation.generated_at, start_date, end_date)
     
     recs = q.all()
@@ -252,32 +261,38 @@ def get_recommendation_reports(
     click_rate = round((clicked_recs / total_recs * 100) if total_recs > 0 else 0, 1)
     avg_score = round(sum([r.score for r in recs]) / total_recs if total_recs > 0 else 0, 2)
     
-    # Check sessions for funnel
-    started_recs = 0
-    completed_recs = 0
-    
+    # Tính chính xác phễu chuyển đổi trên TOÀN BỘ danh sách gợi ý (không cắt ở 150 dòng hiển thị)
+    clicked_pairs = {(r.user_id, r.item_id) for r in recs if r.is_clicked}
+    session_status_map = {}
+    if clicked_pairs:
+        clicked_user_ids = list({u_id for u_id, _ in clicked_pairs})
+        for sess_row in (
+            db.query(LearningSession.user_id, LearningSession.item_id, LearningSession.status)
+            .filter(LearningSession.user_id.in_(clicked_user_ids))
+            .all()
+        ):
+            key_pair = (sess_row[0], sess_row[1])
+            if key_pair in clicked_pairs:
+                prev_st = session_status_map.get(key_pair)
+                if sess_row[2] == "completed" or prev_st is None:
+                    session_status_map[key_pair] = sess_row[2]
+
+    started_recs = sum(1 for r in recs if r.is_clicked and (r.user_id, r.item_id) in session_status_map)
+    completed_recs = sum(1 for r in recs if r.is_clicked and session_status_map.get((r.user_id, r.item_id)) == "completed")
+
     details_list = []
     for r in sorted(recs, key=lambda x: x.generated_at, reverse=True)[:150]:
         user = db.query(User).filter(User.id == r.user_id).first()
         item = db.query(LearningItem).filter(LearningItem.id == r.item_id).first()
         topic = db.query(Topic).filter(Topic.id == item.topic_id).first() if item and item.topic_id else None
-        
-        session = None
-        if r.is_clicked:
-            session = db.query(LearningSession).filter(
-                LearningSession.user_id == r.user_id,
-                LearningSession.item_id == r.item_id
-            ).first()
-            if session:
-                started_recs += 1
-                if session.status == "completed":
-                    completed_recs += 1
+
+        sess_st = session_status_map.get((r.user_id, r.item_id)) if r.is_clicked else None
 
         interaction_status = "Chưa tương tác"
         if r.is_clicked:
-            if session and session.status == "completed":
+            if sess_st == "completed":
                 interaction_status = "Đã hoàn thành"
-            elif session and session.status == "in_progress":
+            elif sess_st == "in_progress":
                 interaction_status = "Đang học"
             else:
                 interaction_status = "Đã nhấp"

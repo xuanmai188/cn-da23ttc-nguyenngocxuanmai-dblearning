@@ -95,6 +95,19 @@ def cache_delete(key: str) -> None:
         _reset_redis_on_error()
 
 
+def cache_delete_prefix(prefix: str) -> None:
+    """Xóa toàn bộ các khóa Redis bắt đầu bằng prefix (dùng để làm mới cache bảng xếp hạng)."""
+    r = get_redis()
+    if not r:
+        return
+    try:
+        keys = list(r.scan_iter(match=f"{prefix}*"))
+        if keys:
+            r.delete(*keys)
+    except Exception:
+        _reset_redis_on_error()
+
+
 def redis_incr_with_ttl(key: str, window_seconds: int) -> Optional[tuple[int, int]]:
     """Tăng bộ đếm nguyên tử trên Redis cho Rate Limiting đa worker. Trả về (count, ttl)."""
     r = get_redis()

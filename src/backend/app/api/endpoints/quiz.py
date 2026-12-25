@@ -7,7 +7,7 @@ from sqlalchemy import desc
 from datetime import datetime
 
 from app.api import deps
-from app.models.models import Quiz, Question, QuizResult, User, Flashcard, FlashcardLog
+from app.models.models import Quiz, Question, QuizResult, User, Flashcard, FlashcardLog, LearningSession
 from app.schemas.quiz import Quiz as QuizSchema, QuizSubmission, QuizResult as QuizResultSchema, QuizResultWithDetails, Flashcard as FlashcardSchema, FlashcardLogCreate
 from app.ml.profile_builder import update_user_profile
 from app.ml.recommender import generate_recommendations
@@ -109,6 +109,38 @@ def submit_quiz_by_item(
     )
     
     db.add(result)
+
+    # Đồng bộ trạng thái LearningSession của bài Quiz theo kết quả đạt/chưa đạt
+    quiz_session = (
+        db.query(LearningSession)
+        .filter(LearningSession.user_id == current_user.id, LearningSession.item_id == item_id)
+        .first()
+    )
+    now_utc = datetime.utcnow()
+    if not quiz_session:
+        quiz_session = LearningSession(
+            user_id=current_user.id,
+            item_id=item_id,
+            started_at=now_utc,
+            ended_at=now_utc if is_passed else None,
+            duration_seconds=min(7200, max(0, int(submission.time_spent_seconds or 0))),
+            completion_rate=1.0 if is_passed else round(score / 100.0, 2),
+            status="completed" if is_passed else "in_progress",
+        )
+        db.add(quiz_session)
+    else:
+        if is_passed:
+            quiz_session.status = "completed"
+            quiz_session.completion_rate = 1.0
+            quiz_session.ended_at = now_utc
+        elif quiz_session.status != "completed":
+            quiz_session.completion_rate = max(quiz_session.completion_rate or 0.0, round(score / 100.0, 2))
+        if submission.time_spent_seconds:
+            quiz_session.duration_seconds = min(
+                7200,
+                max(quiz_session.duration_seconds or 0, int(submission.time_spent_seconds)),
+            )
+
     db.commit()
     db.refresh(result)
     

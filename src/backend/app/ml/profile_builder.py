@@ -40,13 +40,21 @@ def update_user_profile(db: Session, user_id: int):
     total_completed = 0
 
     # 2. Phân tích kết quả Quiz (Trọng số cao: 0.60)
-    for result in quiz_results:
+    # Ưu tiên kết quả mới nhất của từng chủ đề để phản ánh chính xác tiến bộ khi học viên thi lại
+    latest_quiz_by_topic = {}
+    passed_quiz_item_ids = set()
+    for result in sorted(quiz_results, key=lambda r: (r.taken_at or datetime.min, r.id)):
         quiz = result.quiz
         if quiz and quiz.item:
-            topic_id = str(quiz.item.topic_id)
-            normalized_score = result.score / 100.0
-            topic_scores[topic_id] += normalized_score * 0.60
-            topic_weights[topic_id] += 0.60
+            tid = str(quiz.item.topic_id)
+            latest_quiz_by_topic[tid] = result
+            if result.is_passed:
+                passed_quiz_item_ids.add(quiz.item_id)
+
+    for tid, latest_res in latest_quiz_by_topic.items():
+        normalized_score = latest_res.score / 100.0
+        topic_scores[tid] += normalized_score * 0.60
+        topic_weights[tid] += 0.60
 
     # 3. Phân tích Lịch sử Học (Trọng số trung bình: 0.25)
     unique_sessions = {}
@@ -54,10 +62,11 @@ def update_user_profile(db: Session, user_id: int):
         if session.item_id not in unique_sessions or session.id > unique_sessions[session.item_id].id:
             unique_sessions[session.item_id] = session
 
+    completed_item_ids = set(passed_quiz_item_ids)
     for session in unique_sessions.values():
         total_hours += (session.duration_seconds or 0) / 3600.0
         if session.status == "completed":
-            total_completed += 1
+            completed_item_ids.add(session.item_id)
 
         item = session.item
         if item:
@@ -68,6 +77,8 @@ def update_user_profile(db: Session, user_id: int):
             completion_score = (session.completion_rate or 0.0) * 0.25
             topic_scores[topic_id] += completion_score
             topic_weights[topic_id] += 0.25
+
+    total_completed = len(completed_item_ids)
 
     # 3.5. Phân tích lịch sử ôn tập Flashcard (Trọng số bổ trợ: 0.15)
     fc_topic_total = defaultdict(int)
@@ -239,16 +250,15 @@ def get_topic_mastery_breakdown(db: Session, user_id: int, profile: LearningProf
             session_by_item[s.item_id] = s
 
     quiz_scores_by_topic = defaultdict(list)
-    quiz_failed_topics = set()
+    latest_quiz_by_topic = {}
     passed_quiz_item_ids = set()
-    for qr in quiz_results:
+    for qr in sorted(quiz_results, key=lambda r: (r.taken_at or datetime.min, r.id)):
         if qr.quiz and qr.quiz.item:
             tid = qr.quiz.item.topic_id
             quiz_scores_by_topic[tid].append(qr.score)
+            latest_quiz_by_topic[tid] = qr
             if qr.is_passed:
                 passed_quiz_item_ids.add(qr.quiz.item_id)
-            if not qr.is_passed or qr.score < 60:
-                quiz_failed_topics.add(tid)
 
     fc_total_by_topic = defaultdict(int)
     fc_correct_by_topic = defaultdict(int)
@@ -275,7 +285,11 @@ def get_topic_mastery_breakdown(db: Session, user_id: int, profile: LearningProf
                 in_progress_items += 1
 
         q_scores = quiz_scores_by_topic.get(t.id, [])
+        latest_qr = latest_quiz_by_topic.get(t.id)
+        latest_quiz_score = round(float(latest_qr.score), 1) if latest_qr else None
         quiz_avg = round(sum(q_scores) / len(q_scores), 1) if q_scores else None
+        # Khi tính năng lực hiện tại, ưu tiên điểm lần thi gần nhất (giúp thoát trạng thái yếu ngay khi thi lại đạt)
+        effective_quiz_score = latest_quiz_score if latest_quiz_score is not None else quiz_avg
         fc_total = fc_total_by_topic.get(t.id, 0)
         fc_acc = round((fc_correct_by_topic.get(t.id, 0) / fc_total) * 100.0, 1) if fc_total > 0 else None
 
@@ -287,8 +301,8 @@ def get_topic_mastery_breakdown(db: Session, user_id: int, profile: LearningProf
         else:
             weighted_sum = 0.0
             weight_total = 0.0
-            if quiz_avg is not None:
-                weighted_sum += (quiz_avg / 100.0) * 0.60
+            if effective_quiz_score is not None:
+                weighted_sum += (effective_quiz_score / 100.0) * 0.60
                 weight_total += 0.60
             if total_items > 0:
                 weighted_sum += (completed_items / total_items) * 0.30
@@ -300,11 +314,12 @@ def get_topic_mastery_breakdown(db: Session, user_id: int, profile: LearningProf
 
         mastery_percent = int(round(mastery_score * 100))
 
-        # Phân loại trạng thái năng lực
+        # Phân loại trạng thái năng lực dựa trên kết quả gần nhất (tránh kẹt 'weak' vĩnh viễn sau khi đã thi lại đạt)
+        latest_failed = latest_qr is not None and (not latest_qr.is_passed or latest_qr.score < 60)
         if not has_interaction:
             status = "not_started"
             status_label = "Chưa học"
-        elif (quiz_avg is not None and quiz_avg < 60) or (mastery_percent < 50 and len(q_scores) > 0):
+        elif latest_failed or (effective_quiz_score is not None and effective_quiz_score < 60):
             status = "weak"
             status_label = "Cần ôn tập"
         elif mastery_percent >= 80 and (total_items == 0 or completed_items >= max(1, total_items // 2)):

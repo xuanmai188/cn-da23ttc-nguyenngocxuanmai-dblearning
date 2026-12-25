@@ -21,8 +21,12 @@ import {
   AcademicCapIcon,
   CalendarDaysIcon,
   TrophyIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
 } from '@heroicons/react/24/outline';
 import { motion } from 'framer-motion';
+
+const RECS_PER_PAGE = 6;
 
 const STATUS_STYLE = {
   mastered: {
@@ -48,6 +52,7 @@ export default function Dashboard() {
   const [profile, setProfile] = useState(null);
   const [profileDetail, setProfileDetail] = useState(null);
   const [recommendations, setRecommendations] = useState([]);
+  const [recPage, setRecPage] = useState(1);
   const [popularItems, setPopularItems] = useState([]);
   const [studyPlan, setStudyPlan] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -68,6 +73,7 @@ export default function Dashboard() {
       setProfile(profData);
       setProfileDetail(detailData);
       setRecommendations(recData.recommendations || []);
+      setRecPage(1);
       setPopularItems(popData?.items || []);
       setStudyPlan(planData);
     } catch (err) {
@@ -90,6 +96,7 @@ export default function Dashboard() {
         recommendationApi.getProfileDetail().catch(() => null),
       ]);
       setRecommendations(recData.recommendations || []);
+      setRecPage(1);
       if (detailData) {
         setProfileDetail(detailData);
         if (detailData.profile) setProfile(detailData.profile);
@@ -221,7 +228,7 @@ export default function Dashboard() {
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Điểm Quiz trung bình</p>
             <p className="text-2xl font-extrabold text-slate-900 mt-0.5">
-              {profile?.avg_quiz_score ? Math.round(profile.avg_quiz_score) : 0}
+              {profile?.avg_quiz_score ? Number(profile.avg_quiz_score).toFixed(1) : '0.0'}
               <span className="text-xs font-semibold text-slate-400 ml-1">/ 100đ</span>
             </p>
           </div>
@@ -493,9 +500,16 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {recommendations.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {recommendations.map((rec, idx) => {
+        {recommendations.length > 0 ? (() => {
+          const totalRecPages = Math.max(1, Math.ceil(recommendations.length / RECS_PER_PAGE));
+          const safeRecPage = Math.min(recPage, totalRecPages);
+          const recStartIdx = (safeRecPage - 1) * RECS_PER_PAGE;
+          const paginatedRecs = recommendations.slice(recStartIdx, recStartIdx + RECS_PER_PAGE);
+
+          return (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {paginatedRecs.map((rec, idx) => {
               const isReview = rec.rec_type === 'review' || rec.rec_type === 'remedial';
               const isPath = rec.rec_type === 'path';
               const breakdown = rec.score_breakdown || {};
@@ -503,7 +517,7 @@ export default function Dashboard() {
 
               return (
                 <motion.div
-                  key={rec.id}
+                  key={`${safeRecPage}-${rec.id}`}
                   initial={{ opacity: 0, y: 16 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.05 }}
@@ -640,8 +654,56 @@ export default function Dashboard() {
                 </motion.div>
               );
             })}
-          </div>
-        ) : (
+              </div>
+
+              {totalRecPages > 1 && (
+                <div className="mt-5 flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-[#E2EAF4]">
+                  <p className="text-xs font-medium text-slate-500">
+                    Hiển thị{' '}
+                    <strong className="text-slate-700">
+                      {recStartIdx + 1}–{Math.min(recStartIdx + RECS_PER_PAGE, recommendations.length)}
+                    </strong>{' '}
+                    trên tổng <strong className="text-slate-700">{recommendations.length}</strong> nội dung đề xuất
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setRecPage((p) => Math.max(1, p - 1))}
+                      disabled={safeRecPage === 1}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-[#E2EAF4] text-slate-700 hover:border-primary-300 hover:text-primary-700 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    >
+                      <ChevronLeftIcon className="w-3.5 h-3.5" />
+                      Trước
+                    </button>
+                    {Array.from({ length: totalRecPages }, (_, i) => i + 1).map((pageNum) => (
+                      <button
+                        key={pageNum}
+                        type="button"
+                        onClick={() => setRecPage(pageNum)}
+                        className={`w-8 h-8 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                          pageNum === safeRecPage
+                            ? 'bg-primary-600 text-white shadow-xs'
+                            : 'bg-white border border-[#E2EAF4] text-slate-600 hover:border-primary-300 hover:text-primary-700'
+                        }`}
+                      >
+                        {pageNum}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setRecPage((p) => Math.min(totalRecPages, p + 1))}
+                      disabled={safeRecPage === totalRecPages}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-[#E2EAF4] text-slate-700 hover:border-primary-300 hover:text-primary-700 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    >
+                      Sau
+                      <ChevronRightIcon className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        })() : (
           <div className="card-modern p-10 text-center">
             <div className="w-12 h-12 rounded-2xl bg-primary-50 text-primary-600 flex items-center justify-center mx-auto mb-3">
               <SparklesIcon className="w-6 h-6" />

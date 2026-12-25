@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { studyPlanApi } from '../api/studyPlanApi';
 import {
@@ -60,7 +60,7 @@ export default function StudyPlan() {
   const [planMode, setPlanMode] = useState('weekly');
   const [targetDate, setTargetDate] = useState('');
 
-  const syncForm = (data) => {
+  const syncForm = useCallback((data) => {
     if (!data) return;
     setHoursPerWeek(data.hours_per_week ?? 4);
     setStudyDaysPerWeek(data.study_days_per_week ?? 4);
@@ -68,9 +68,9 @@ export default function StudyPlan() {
     if (data.target_end_date) {
       setTargetDate(String(data.target_end_date).slice(0, 10));
     }
-  };
+  }, []);
 
-  const fetchPlan = async () => {
+  const fetchPlan = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -83,11 +83,11 @@ export default function StudyPlan() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [syncForm]);
 
   useEffect(() => {
     fetchPlan();
-  }, []);
+  }, [fetchPlan]);
 
   const handleSavePlan = async (e) => {
     e.preventDefault();
@@ -167,6 +167,8 @@ export default function StudyPlan() {
   const pace = plan.pace;
   const paceStyle = PACE_STYLE[pace.status] || PACE_STYLE.on_track;
   const PaceIcon = paceStyle.icon;
+  const totalCourseItems = (plan.topic_durations || []).reduce((acc, td) => acc + (td.total_items || 0), 0);
+  const completedCourseItems = (plan.topic_durations || []).reduce((acc, td) => acc + (td.completed_items || 0), 0);
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-16 font-sans">
@@ -236,7 +238,7 @@ export default function StudyPlan() {
               <div className="flex items-center gap-2 flex-wrap mb-1">
                 <h2 className="text-base font-bold">Theo dõi tiến độ thực tế vs dự kiến</h2>
                 <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${paceStyle.badge}`}>
-                  {pace.status_label} ({pace.delta_percent >= 0 ? `+${pace.delta_percent}%` : `${pace.delta_percent}%`})
+                  {pace.status_label} ({pace.delta_percent >= 0 ? `+${pace.delta_percent}` : `${pace.delta_percent}`} điểm %)
                 </span>
               </div>
               <p className="text-xs sm:text-sm opacity-90 leading-relaxed">{pace.message}</p>
@@ -260,7 +262,9 @@ export default function StudyPlan() {
           <div>
             <div className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1.5">
               <span>Tiến độ thực tế của bạn</span>
-              <span className="font-extrabold text-primary-700">{pace.actual_progress_percent}%</span>
+              <span className="font-extrabold text-primary-700">
+                {pace.actual_progress_percent}% ({completedCourseItems}/{totalCourseItems} học liệu)
+              </span>
             </div>
             <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
               <div
@@ -268,10 +272,13 @@ export default function StudyPlan() {
                 style={{ width: `${pace.actual_progress_percent}%` }}
               />
             </div>
+            <p className="text-[11px] text-slate-500 mt-1.5">
+              Đã hoàn thành {plan.completed_minutes}/{plan.total_course_minutes} phút thời lượng khóa học
+            </p>
           </div>
           <div>
             <div className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1.5">
-              <span>Tiến độ dự kiến theo kế hoạch</span>
+              <span>Tiến độ dự kiến theo thời gian</span>
               <span className="font-extrabold text-slate-700">{pace.expected_progress_percent}%</span>
             </div>
             <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
@@ -280,6 +287,9 @@ export default function StudyPlan() {
                 style={{ width: `${pace.expected_progress_percent}%` }}
               />
             </div>
+            <p className="text-[11px] text-slate-500 mt-1.5">
+              Kế hoạch từ {new Date(plan.start_date).toLocaleDateString('vi-VN')} đến {new Date(plan.target_end_date).toLocaleDateString('vi-VN')} • Chênh lệch = Thực tế − Dự kiến ({pace.delta_percent >= 0 ? `+${pace.delta_percent}` : pace.delta_percent} điểm %)
+            </p>
           </div>
         </div>
 
@@ -550,7 +560,7 @@ export default function StudyPlan() {
                           style={{ width: `${td.progress_percent}%` }}
                         />
                       </div>
-                      <span className="text-xs font-bold text-slate-700 w-10 text-right">{td.progress_percent}%</span>
+                      <span className="text-xs font-bold text-slate-700 w-12 text-right">{td.progress_percent}%</span>
                     </div>
                   </td>
                 </tr>

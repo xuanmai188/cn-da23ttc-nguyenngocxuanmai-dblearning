@@ -87,7 +87,7 @@ export default function Quiz() {
     try {
       const res = await quizApi.submitQuiz(itemId, answers);
       setResult(res);
-      if (session) {
+      if (session && res?.is_passed) {
         await learningApi.endSession(session.id);
       }
     } catch (err) {

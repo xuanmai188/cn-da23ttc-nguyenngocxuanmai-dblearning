@@ -56,10 +56,10 @@ export default function Topics() {
     return matchesSearch;
   });
 
-  // Calculate overall progress across all topics
+  // Calculate overall progress across all topics (1 decimal place, synced with /my-path and /study-plan)
   const totalAllItems = topics.reduce((acc, t) => acc + (t.total_items || 0), 0);
   const completedAllItems = topics.reduce((acc, t) => acc + (t.completed_items || 0), 0);
-  const overallPercent = totalAllItems > 0 ? Math.round((completedAllItems / totalAllItems) * 100) : 0;
+  const overallPercent = totalAllItems > 0 ? Number(((completedAllItems / totalAllItems) * 100).toFixed(1)) : 0;
 
   if (loading) {
     return (
@@ -95,8 +95,8 @@ export default function Topics() {
           {/* Progress Circular Pill */}
           {totalAllItems > 0 && (
             <div className="flex items-center gap-4 bg-[#F7FAFE] border border-[#E2EAF4] rounded-2xl p-4 shrink-0">
-              <div className="relative w-14 h-14 flex items-center justify-center">
-                <svg className="w-14 h-14 transform -rotate-90" viewBox="0 0 36 36">
+              <div className="relative w-16 h-16 flex items-center justify-center">
+                <svg className="w-16 h-16 transform -rotate-90" viewBox="0 0 36 36">
                   <path
                     className="text-slate-200"
                     strokeWidth="3.5"
@@ -114,7 +114,7 @@ export default function Topics() {
                     d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                   />
                 </svg>
-                <span className="absolute font-black text-xs text-slate-800">
+                <span className="absolute font-black text-[11px] text-slate-800">
                   {overallPercent}%
                 </span>
               </div>
@@ -170,7 +170,7 @@ export default function Topics() {
           {filteredTopics.map((topic, idx) => {
             const total = topic.total_items || 0;
             const completed = topic.completed_items || 0;
-            const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+            const percent = total > 0 ? Number(((completed / total) * 100).toFixed(1)) : 0;
             const isFinished = total > 0 && completed >= total;
             const mastery = masteryMap[topic.id];
             const missingPrereqs = mastery && !mastery.prerequisites_met ? (mastery.missing_prerequisite_details || []) : [];

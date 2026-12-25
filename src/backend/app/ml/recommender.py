@@ -607,21 +607,24 @@ def generate_recommendations(db: Session, user_id: int):
     cf_scores, cf_meta = compute_user_based_cf_scores(db, user_id, items, top_k=10)
     has_cf = cf_meta["similar_users_count"] > 0
 
-    # Xác định chủ đề yếu (Quiz chưa đạt)
+    # Xác định chủ đề yếu theo kết quả Quiz MỚI NHẤT của từng chủ đề
+    # (khi sinh viên thi lại đạt >= 60đ sẽ thoát khỏi nhóm chủ đề yếu ngay lập tức)
     weak_topic_ids = set()
     failed_quiz_item_ids = set()
-    recent_quiz_results = (
+    all_user_quizzes = (
         db.query(QuizResult)
         .filter(QuizResult.user_id == user_id)
-        .order_by(QuizResult.taken_at.desc())
-        .limit(10)
+        .order_by(QuizResult.taken_at.asc(), QuizResult.id.asc())
         .all()
     )
-    for qr in recent_quiz_results:
-        if not qr.is_passed or qr.score < 60:
-            if qr.quiz and qr.quiz.item:
-                weak_topic_ids.add(qr.quiz.item.topic_id)
-                failed_quiz_item_ids.add(qr.quiz.item_id)
+    latest_quiz_per_topic = {}
+    for qr in all_user_quizzes:
+        if qr.quiz and qr.quiz.item:
+            latest_quiz_per_topic[qr.quiz.item.topic_id] = qr
+    for tid, latest_qr in latest_quiz_per_topic.items():
+        if not latest_qr.is_passed or latest_qr.score < 60:
+            weak_topic_ids.add(tid)
+            failed_quiz_item_ids.add(latest_qr.quiz.item_id)
 
     needed_prereq_topic_ids = set()
     for t in all_topics:
