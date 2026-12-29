@@ -18,7 +18,8 @@ import {
   ShieldExclamationIcon,
   Cog6ToothIcon,
   BellIcon,
-  CheckCircleIcon
+  CheckCircleIcon,
+  SparklesIcon
 } from '@heroicons/react/24/outline';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -31,6 +32,7 @@ export default function AdminLayout({ children }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [isContentMenuOpen, setIsContentMenuOpen] = useState(false);
+  const [isRecMenuOpen, setIsRecMenuOpen] = useState(true);
 
   useEffect(() => {
     fetchNotifications();
@@ -67,10 +69,13 @@ export default function AdminLayout({ children }) {
     }
   };
 
-  // Tự động mở menu nội dung nếu đang xem trang content
+  // Tự động mở menu nhóm tương ứng theo trang hiện tại
   useEffect(() => {
     if (location.pathname.startsWith('/admin/content')) {
       setIsContentMenuOpen(true);
+    }
+    if (location.pathname.startsWith('/admin/recommendations')) {
+      setIsRecMenuOpen(true);
     }
   }, [location.pathname]);
 
@@ -80,6 +85,7 @@ export default function AdminLayout({ children }) {
     { 
       name: 'Quản lý nội dung', 
       icon: BookOpenIcon,
+      basePath: '/admin/content',
       isGroup: true,
       isOpen: isContentMenuOpen,
       setIsOpen: setIsContentMenuOpen,
@@ -88,6 +94,19 @@ export default function AdminLayout({ children }) {
         { name: 'Bài học lý thuyết', href: '/admin/content?tab=items' },
         { name: 'Thẻ ghi nhớ Flashcard', href: '/admin/content?tab=flashcards' },
         { name: 'Bài kiểm tra Quiz', href: '/admin/content?tab=quiz' },
+      ]
+    },
+    {
+      name: 'Bộ lọc Đề xuất',
+      icon: SparklesIcon,
+      basePath: '/admin/recommendations',
+      isGroup: true,
+      isOpen: isRecMenuOpen,
+      setIsOpen: setIsRecMenuOpen,
+      children: [
+        { name: 'Lọc phổ biến', href: '/admin/recommendations?tab=popular' },
+        { name: 'Lọc cộng tác', href: '/admin/recommendations?tab=collaborative' },
+        { name: 'Lọc nội dung', href: '/admin/recommendations?tab=content' },
       ]
     },
     { name: 'Khảo sát đầu vào', href: '/admin/onboarding', icon: ClipboardDocumentCheckIcon },
@@ -150,7 +169,7 @@ export default function AdminLayout({ children }) {
           </p>
           {navigation.map((item) => {
             if (item.isGroup) {
-              const isGroupActive = location.pathname.startsWith('/admin/content');
+              const isGroupActive = location.pathname.startsWith(item.basePath || '/admin/content');
               return (
                 <div key={item.name} className="space-y-1">
                   <button

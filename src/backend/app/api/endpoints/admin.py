@@ -1521,19 +1521,48 @@ def create_survey_question(
     db.refresh(question)
     return question
 
-@router.delete("/questions/{question_id}")
+@router.put("/surveys/questions/{question_id}", response_model=SurveyQuestionResponse)
+def update_survey_question(
+    *,
+    db: Session = Depends(deps.get_db),
+    question_id: int,
+    question_in: SurveyQuestionUpdate,
+    current_admin: User = Depends(deps.get_current_active_admin)
+):
+    question = db.query(SurveyQuestion).filter(SurveyQuestion.id == question_id).first()
+    if not question:
+        raise HTTPException(status_code=404, detail="Survey question not found")
+
+    update_data = question_in.dict(exclude_unset=True, exclude={"options"})
+    for field, value in update_data.items():
+        setattr(question, field, value)
+
+    if question_in.options is not None:
+        db.query(SurveyOption).filter(SurveyOption.question_id == question.id).delete(synchronize_session=False)
+        for idx, opt_data in enumerate(question_in.options):
+            opt_dict = opt_data.dict()
+            opt_dict["order_index"] = opt_dict.get("order_index", idx)
+            db.add(SurveyOption(**opt_dict, question_id=question.id))
+
+    db.commit()
+    db.refresh(question)
+    return question
+
+@router.delete("/surveys/questions/{question_id}")
 def delete_survey_question(
     *,
     db: Session = Depends(deps.get_db),
     question_id: int,
     current_admin: User = Depends(deps.get_current_active_admin)
 ):
+    from app.models.models import SurveyAnswer
     question = db.query(SurveyQuestion).filter(SurveyQuestion.id == question_id).first()
     if not question:
-        raise HTTPException(status_code=404, detail="Question not found")
+        raise HTTPException(status_code=404, detail="Survey question not found")
+    db.query(SurveyAnswer).filter(SurveyAnswer.question_id == question_id).delete(synchronize_session=False)
     db.delete(question)
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "message": "Đã xóa câu hỏi khảo sát thành công"}
 
 
 
@@ -1678,3 +1707,260 @@ def recalculate_all_recommendations(
         "message": f"Đã cập nhật hồ sơ và sinh lại gợi ý cho {count} học viên thành công!",
         "updated_count": count
     }
+
+
+@router.get("/recommendations/students")
+def get_recommendation_filter_students(
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_active_admin),
+):
+    """Admin: Danh sách học viên và các tài khoản mẫu tiêu biểu để kiểm thử Lọc cộng tác & Lọc nội dung."""
+    from app.models.models import Recommendation, FlashcardLog
+
+    students = (
+        db.query(User)
+        .filter(User.role == "student")
+        .order_by(User.is_active.desc(), User.id.asc())
+        .all()
+    )
+    profiles = {p.user_id: p for p in db.query(LearningProfile).all()}
+    sess_counts = dict(
+        db.query(LearningSession.user_id, func.count(func.distinct(LearningSession.item_id)))
+        .group_by(LearningSession.user_id)
+        .all()
+    )
+    quiz_counts = dict(
+        db.query(QuizResult.user_id, func.count(QuizResult.id))
+        .group_by(QuizResult.user_id)
+        .all()
+    )
+    fc_counts = dict(
+        db.query(FlashcardLog.user_id, func.count(FlashcardLog.id))
+        .group_by(FlashcardLog.user_id)
+        .all()
+    )
+    rec_counts = dict(
+        db.query(Recommendation.user_id, func.count(Recommendation.id))
+        .group_by(Recommendation.user_id)
+        .all()
+    )
+
+    student_list = []
+    for s in students:
+        p = profiles.get(s.id)
+        inter_cnt = int(sess_counts.get(s.id, 0))
+        q_cnt = int(quiz_counts.get(s.id, 0))
+        f_cnt = int(fc_counts.get(s.id, 0))
+        student_list.append(
+            {
+                "user_id": s.id,
+                "full_name": s.full_name,
+                "email": s.email,
+                "is_active": bool(s.is_active),
+                "preferred_difficulty": p.preferred_difficulty if p else "beginner",
+                "avg_quiz_score": round(float(p.avg_quiz_score or 0.0), 1) if p else 0.0,
+                "total_items_completed": int(p.total_items_completed or 0) if p else 0,
+                "is_onboarded": bool(p.is_onboarded) if p else False,
+                "sessions_count": inter_cnt,
+                "quiz_count": q_cnt,
+                "flashcard_count": f_cnt,
+                "has_interactions": (inter_cnt > 0 or q_cnt > 0 or f_cnt > 0),
+                "recommendations_count": int(rec_counts.get(s.id, 0)),
+            }
+        )
+
+    active_students = [s for s in student_list if s["is_active"]]
+    by_id = {s["user_id"]: s for s in active_students}
+
+    def make_preset(s_obj, badge, description):
+        return {
+            "user_id": s_obj["user_id"],
+            "full_name": s_obj["full_name"],
+            "badge": badge,
+            "description": description,
+            "preferred_difficulty": s_obj["preferred_difficulty"],
+            "avg_quiz_score": s_obj["avg_quiz_score"],
+            "total_items_completed": s_obj["total_items_completed"],
+        }
+
+    # 1. Học viên cần củng cố (điểm Quiz thấp < 60, có lịch sử)
+    weak_pick = by_id.get(135) or next(
+        (
+            s
+            for s in sorted(active_students, key=lambda x: x["avg_quiz_score"])
+            if s["quiz_count"] > 0 and s["avg_quiz_score"] < 60
+        ),
+        None,
+    )
+
+    # 2. Học viên hoạt động tiêu biểu (nhiều tương tác đa dạng)
+    used_base = {weak_pick["user_id"]} if weak_pick else set()
+    mid_pick = by_id.get(107) if (107 in by_id and 107 not in used_base) else next(
+        (
+            s
+            for s in sorted(active_students, key=lambda x: x["sessions_count"], reverse=True)
+            if s["user_id"] not in used_base and s["sessions_count"] >= 5
+        ),
+        None,
+    )
+    if mid_pick:
+        used_base.add(mid_pick["user_id"])
+
+    # 3. Học viên năng lực cao (advanced, điểm Quiz >= 80)
+    adv_pick = by_id.get(134) if (134 in by_id and 134 not in used_base) else next(
+        (
+            s
+            for s in sorted(active_students, key=lambda x: x["avg_quiz_score"], reverse=True)
+            if s["user_id"] not in used_base and s["avg_quiz_score"] >= 80
+        ),
+        None,
+    )
+    if adv_pick:
+        used_base.add(adv_pick["user_id"])
+
+    # 4a. Học viên trung cấp có dữ liệu tương tác thực tế (dành cho Lọc Cộng tác — CF)
+    inter_pick = next(
+        (
+            s
+            for s in sorted(active_students, key=lambda x: x["sessions_count"], reverse=True)
+            if s["user_id"] not in used_base
+            and s["has_interactions"]
+            and s["sessions_count"] >= 5
+            and 60 <= s["avg_quiz_score"] < 85
+        ),
+        None,
+    ) or next(
+        (
+            s
+            for s in sorted(active_students, key=lambda x: x["sessions_count"], reverse=True)
+            if s["user_id"] not in used_base and s["has_interactions"]
+        ),
+        None,
+    )
+
+    # 4b. Học viên mới (chưa có lịch sử học -> chỉ dùng cho Lọc nội dung dựa trên khảo sát)
+    new_pick = by_id.get(181) if (181 in by_id and 181 not in used_base) else next(
+        (
+            s
+            for s in active_students
+            if s["user_id"] not in used_base and not s["has_interactions"]
+        ),
+        None,
+    )
+
+    base_presets = []
+    if weak_pick:
+        base_presets.append(make_preset(weak_pick, "Cần củng cố", "Có chủ đề yếu (<60đ)"))
+    if mid_pick:
+        base_presets.append(make_preset(mid_pick, "Tương tác mạnh", "Nhiều phiên học & Quiz"))
+    if adv_pick:
+        base_presets.append(make_preset(adv_pick, "Nâng cao", "Điểm Quiz cao"))
+
+    # Presets cho Lọc nội dung (CBF): gồm cả học viên mới (dựa trên khảo sát đầu vào)
+    presets = list(base_presets)
+    if new_pick:
+        presets.append(make_preset(new_pick, "Học viên mới", "Dựa trên khảo sát đầu vào"))
+
+    # Presets cho Lọc cộng tác (CF): chỉ gồm học viên ĐÃ CÓ lịch sử tương tác trong ma trận User x Item
+    cf_presets = list(base_presets)
+    if inter_pick:
+        cf_presets.append(make_preset(inter_pick, "Khá / Ổn định", "Tương tác đều các chủ đề"))
+
+    return {
+        "total_students": len(student_list),
+        "active_students": len(active_students),
+        "cf_eligible_students": sum(1 for s in student_list if s["has_interactions"]),
+        "presets": presets,
+        "cf_presets": cf_presets,
+        "students": student_list,
+    }
+
+
+@router.get("/recommendations/popularity")
+def get_admin_popularity_filter(
+    topic_id: Optional[int] = None,
+    content_type: Optional[str] = None,
+    search: Optional[str] = None,
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_active_admin),
+):
+    """Admin: Minh họa chi tiết Lọc theo Độ phổ biến (Popularity-Based Filtering)."""
+    from app.ml.recommender import inspect_popularity_for_admin
+
+    return inspect_popularity_for_admin(
+        db,
+        topic_id=topic_id,
+        content_type=content_type,
+        search=search,
+    )
+
+
+@router.get("/recommendations/collaborative")
+def get_admin_collaborative_filter(
+    user_id: Optional[int] = None,
+    top_k: int = 10,
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_active_admin),
+):
+    """Admin: Minh họa chi tiết Lọc Cộng tác theo Người dùng (User-Based Collaborative Filtering)."""
+    from app.ml.recommender import inspect_collaborative_for_admin
+
+    target_id = user_id
+    if target_id is None:
+        preferred = db.query(User).filter(User.id == 107, User.role == "student").first()
+        if preferred:
+            target_id = preferred.id
+        else:
+            first_with_sess = (
+                db.query(LearningSession.user_id)
+                .join(User, User.id == LearningSession.user_id)
+                .filter(User.role == "student", User.is_active == True)
+                .first()
+            )
+            if first_with_sess:
+                target_id = first_with_sess[0]
+            else:
+                first_student = db.query(User).filter(User.role == "student").first()
+                if not first_student:
+                    raise HTTPException(status_code=404, detail="Chưa có học viên nào trong hệ thống")
+                target_id = first_student.id
+
+    try:
+        return inspect_collaborative_for_admin(db, target_user_id=target_id, top_k=max(1, min(top_k, 20)))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/recommendations/content-based")
+def get_admin_content_based_filter(
+    user_id: Optional[int] = None,
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_active_admin),
+):
+    """Admin: Minh họa chi tiết Lọc dựa trên Nội dung đa đặc trưng (Content-Based Filtering)."""
+    from app.ml.recommender import inspect_content_based_for_admin
+
+    target_id = user_id
+    if target_id is None:
+        preferred = db.query(User).filter(User.id == 135, User.role == "student").first()
+        if preferred:
+            target_id = preferred.id
+        else:
+            first_with_prof = (
+                db.query(LearningProfile.user_id)
+                .join(User, User.id == LearningProfile.user_id)
+                .filter(User.role == "student", User.is_active == True)
+                .first()
+            )
+            if first_with_prof:
+                target_id = first_with_prof[0]
+            else:
+                first_student = db.query(User).filter(User.role == "student").first()
+                if not first_student:
+                    raise HTTPException(status_code=404, detail="Chưa có học viên nào trong hệ thống")
+                target_id = first_student.id
+
+    try:
+        return inspect_content_based_for_admin(db, target_user_id=target_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))

@@ -14,6 +14,7 @@ import Statistics from './pages/admin/Statistics';
 import Reports from './pages/admin/Reports';
 import CommunityModeration from './pages/admin/CommunityModeration';
 import AdminSettings from './pages/admin/AdminSettings';
+import RecommendationFilters from './pages/admin/RecommendationFilters';
 
 import Home from './pages/Home';
 import Login from './pages/Login';
@@ -50,7 +51,7 @@ function App() {
         <Route path="/admin/dashboard" element={<AdminRoute><AdminLayout><AdminDashboard /></AdminLayout></AdminRoute>} />
         <Route path="/admin/users" element={<AdminRoute><AdminLayout><UserManagement /></AdminLayout></AdminRoute>} />
         <Route path="/admin/content" element={<AdminRoute><AdminLayout><ContentManagement /></AdminLayout></AdminRoute>} />
-        <Route path="/admin/recommendations" element={<Navigate to="/admin/dashboard" replace />} />
+        <Route path="/admin/recommendations" element={<AdminRoute><AdminLayout><RecommendationFilters /></AdminLayout></AdminRoute>} />
         <Route path="/admin/onboarding" element={<AdminRoute><AdminLayout><OnboardingStats /></AdminLayout></AdminRoute>} />
         <Route path="/admin/survey-stats" element={<Navigate to="/admin/onboarding" replace />} />
         <Route path="/admin/statistics" element={<AdminRoute><AdminLayout><Statistics /></AdminLayout></AdminRoute>} />

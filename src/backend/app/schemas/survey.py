@@ -1,4 +1,4 @@
-﻿from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import datetime
 
@@ -50,6 +50,7 @@ class SurveyQuestionUpdate(BaseModel):
     is_required: Optional[bool] = None
     order_index: Optional[int] = None
     status: Optional[str] = None
+    options: Optional[List[SurveyOptionCreate]] = None
 
 class SurveyQuestionResponse(SurveyQuestionBase):
     id: int

@@ -105,19 +105,32 @@ export default function QuestionsTab({ survey, questions, topics, refreshData })
       return alert('Câu hỏi trắc nghiệm phải có ít nhất 2 phương án trả lời.');
     }
     
+    const cleanOptions =
+      formData.question_type === 'text'
+        ? []
+        : formData.options.map((opt, idx) => ({
+            content: opt.content,
+            value: opt.value || null,
+            score: Number(opt.score) || 0,
+            is_correct: Boolean(opt.is_correct),
+            order_index: idx,
+          }));
+
     const payload = {
-      ...formData,
-      topic_id: formData.topic_id ? parseInt(formData.topic_id) : null
+      content: formData.content,
+      question_type: formData.question_type,
+      category: formData.category,
+      topic_id: formData.topic_id ? parseInt(formData.topic_id, 10) : null,
+      difficulty: formData.difficulty || 'beginner',
+      is_required: Boolean(formData.is_required),
+      weight: Number(formData.weight) || 1.0,
+      order_index: Number(formData.order_index) || 0,
+      options: cleanOptions,
     };
 
     try {
       if (isEditing) {
-        // Wait, update endpoint might not be fully built in backend, 
-        // For now, if we delete and recreate or if we have PUT, we call it. 
-        // We will assume backend has PUT /admin/surveys/questions/:id or we just delete and recreate to save time.
-        // I will implement standard delete+create for safety if PUT isn't explicitly ready.
-        await adminApi.deleteSurveyQuestion(formData.id);
-        await adminApi.createSurveyQuestion(survey.id, payload);
+        await adminApi.updateSurveyQuestion(formData.id, payload);
       } else {
         await adminApi.createSurveyQuestion(survey.id, payload);
       }

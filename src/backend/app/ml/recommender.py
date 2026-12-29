@@ -8,6 +8,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from app.models.models import (
+    User,
     LearningProfile,
     LearningItem,
     LearningPath,
@@ -1033,4 +1034,703 @@ def evaluate_recommendation_effectiveness(db: Session, user_id: int = None):
         "reviewed_topics_improved": len(improvements),
         "avg_quiz_improvement": round(sum(improvements) / len(improvements), 1) if improvements else None,
         "by_type": by_type,
+    }
+
+
+def _collect_user_interaction_matrix(db: Session, items):
+    """
+    Hàm dùng chung (chỉ đọc) xây dựng ma trận tương tác User x Item
+    từ LearningSession, QuizResult và FlashcardLog với đúng trọng số của compute_user_based_cf_scores.
+    """
+    item_id_to_col = {it.id: idx for idx, it in enumerate(items)}
+    user_interactions = defaultdict(dict)
+
+    for uid, iid, status, comp_rate in db.query(
+        LearningSession.user_id,
+        LearningSession.item_id,
+        LearningSession.status,
+        LearningSession.completion_rate,
+    ).all():
+        col = item_id_to_col.get(iid)
+        if col is None:
+            continue
+        val = 1.0 if status == "completed" else max(0.2, 0.5 * float(comp_rate or 0.0))
+        if val > user_interactions[uid].get(col, 0.0):
+            user_interactions[uid][col] = val
+
+    for uid, iid, score in (
+        db.query(QuizResult.user_id, Quiz.item_id, QuizResult.score)
+        .join(Quiz, Quiz.id == QuizResult.quiz_id)
+        .all()
+    ):
+        col = item_id_to_col.get(iid)
+        if col is None:
+            continue
+        val = max(0.15, min(1.0, float(score or 0.0) / 100.0))
+        if val > user_interactions[uid].get(col, 0.0):
+            user_interactions[uid][col] = val
+
+    fc_stats = defaultdict(lambda: [0, 0])
+    for uid, iid, res in (
+        db.query(FlashcardLog.user_id, Flashcard.item_id, FlashcardLog.result)
+        .join(Flashcard, Flashcard.id == FlashcardLog.flashcard_id)
+        .all()
+    ):
+        col = item_id_to_col.get(iid)
+        if col is None:
+            continue
+        fc_stats[(uid, col)][0] += 1
+        if res == "correct":
+            fc_stats[(uid, col)][1] += 1
+
+    for (uid, col), (tot, corr) in fc_stats.items():
+        if tot > 0:
+            val = max(0.2, corr / tot)
+            if val > user_interactions[uid].get(col, 0.0):
+                user_interactions[uid][col] = val
+
+    return item_id_to_col, user_interactions
+
+
+def inspect_popularity_for_admin(
+    db: Session,
+    topic_id: int = None,
+    content_type: str = None,
+    search: str = None,
+):
+    """
+    Admin Inspection (Chỉ đọc): Trả về đầy đủ bảng xếp hạng Lọc Phổ biến (Popularity-Based Filtering)
+    với đúng công thức trong compute_popularity_scores để trình diễn & kiểm chứng minh bạch.
+    """
+    items = db.query(LearningItem).filter(LearningItem.is_active == True).order_by(LearningItem.id).all()
+    all_topics = db.query(Topic).order_by(Topic.order_index, Topic.id).all()
+    topic_map = {t.id: t.name for t in all_topics}
+
+    completed_counts = dict(
+        db.query(LearningSession.item_id, func.count(LearningSession.id))
+        .filter(LearningSession.status == "completed")
+        .group_by(LearningSession.item_id)
+        .all()
+    )
+    quiz_counts = dict(
+        db.query(Quiz.item_id, func.count(QuizResult.id))
+        .join(QuizResult, QuizResult.quiz_id == Quiz.id)
+        .group_by(Quiz.item_id)
+        .all()
+    )
+    fc_counts = dict(
+        db.query(Flashcard.item_id, func.count(FlashcardLog.id))
+        .join(FlashcardLog, FlashcardLog.flashcard_id == Flashcard.id)
+        .group_by(Flashcard.item_id)
+        .all()
+    )
+    rec_counts = dict(
+        db.query(Recommendation.item_id, func.count(Recommendation.id))
+        .group_by(Recommendation.item_id)
+        .all()
+    )
+
+    rows = []
+    raw_scores = {}
+    for it in items:
+        c_done = int(completed_counts.get(it.id, 0))
+        c_quiz = int(quiz_counts.get(it.id, 0))
+        c_fc = int(fc_counts.get(it.id, 0))
+        c_views = int(it.view_count or 0)
+        practice_total = c_done + c_quiz + (c_fc // 3 if c_fc > 0 else 0)
+        raw = (1.0 * c_done) + (0.8 * c_quiz) + (0.25 * min(c_fc, 40)) + (0.15 * min(c_views, 100))
+        raw_scores[it.id] = raw
+        rows.append(
+            {
+                "item_id": it.id,
+                "title": it.title,
+                "description": it.description,
+                "topic_id": it.topic_id,
+                "topic_name": topic_map.get(it.topic_id, "Cơ sở dữ liệu"),
+                "content_type": it.content_type,
+                "difficulty": it.difficulty,
+                "estimated_minutes": it.estimated_minutes or 15,
+                "completed_count": c_done,
+                "quiz_count": c_quiz,
+                "flashcard_count": c_fc,
+                "view_count": c_views,
+                "practice_count": practice_total,
+                "raw_score": round(raw, 2),
+                "rec_count": int(rec_counts.get(it.id, 0)),
+            }
+        )
+
+    max_raw = max(raw_scores.values()) if raw_scores else 0.0
+    for r in rows:
+        pop_score = round(r["raw_score"] / max_raw, 4) if max_raw > 0 else 0.0
+        r["pop_score"] = pop_score
+        r["popularity_percent"] = int(round(pop_score * 100))
+
+    rows.sort(
+        key=lambda x: (x["pop_score"], x["practice_count"], x["view_count"], -x["item_id"]),
+        reverse=True,
+    )
+    for idx, r in enumerate(rows):
+        r["rank"] = idx + 1
+
+    total_completed = sum(r["completed_count"] for r in rows)
+    total_quiz = sum(r["quiz_count"] for r in rows)
+    total_fc = sum(r["flashcard_count"] for r in rows)
+    total_views = sum(r["view_count"] for r in rows)
+    total_practice = sum(r["practice_count"] for r in rows)
+    top_item = rows[0] if rows else None
+
+    filtered = rows
+    if topic_id is not None:
+        filtered = [r for r in filtered if r["topic_id"] == topic_id]
+    if content_type:
+        filtered = [r for r in filtered if r["content_type"] == content_type]
+    if search:
+        q = search.strip().lower()
+        filtered = [
+            r
+            for r in filtered
+            if q in (r["title"] or "").lower() or q in (r["topic_name"] or "").lower()
+        ]
+
+    return {
+        "formula": {
+            "name": "Popularity-Based Filtering (Lọc theo độ phổ biến)",
+            "expression": "Raw(i) = 1.0 × Hoàn_thành + 0.8 × Lượt_Quiz + 0.25 × min(Flashcard, 40) + 0.15 × min(Lượt_xem, 100)",
+            "normalization": "S_pop(i) = Raw(i) / max_j(Raw(j)) ∈ [0, 1]",
+            "weights": {
+                "completed": 1.0,
+                "quiz": 0.8,
+                "flashcard": 0.25,
+                "flashcard_cap": 40,
+                "view": 0.15,
+                "view_cap": 100,
+            },
+            "hybrid_weight_with_cf": HYBRID_W_POP,
+            "hybrid_weight_no_cf": 0.20,
+            "cold_start_weight": 0.35,
+        },
+        "summary": {
+            "total_items": len(rows),
+            "filtered_items": len(filtered),
+            "total_completed": total_completed,
+            "total_quiz_attempts": total_quiz,
+            "total_flashcard_logs": total_fc,
+            "total_views": total_views,
+            "total_practice_interactions": total_practice,
+            "max_raw_score": round(max_raw, 2),
+            "top_item": top_item,
+        },
+        "topics": [{"id": t.id, "name": t.name} for t in all_topics],
+        "items": filtered,
+    }
+
+
+def inspect_collaborative_for_admin(db: Session, target_user_id: int, top_k: int = 10):
+    """
+    Admin Inspection (Chỉ đọc): Trình diễn chi tiết Lọc Cộng tác theo Người dùng (User-Based CF)
+    giữa tài khoản target_user_id và các tài khoản học viên khác dựa trên Ma trận Tương tác & Cosine Similarity.
+    """
+    target_user = db.query(User).filter(User.id == target_user_id).first()
+    if not target_user:
+        raise ValueError(f"Không tìm thấy người dùng ID={target_user_id}")
+
+    target_profile = db.query(LearningProfile).filter(LearningProfile.user_id == target_user_id).first()
+    items = db.query(LearningItem).filter(LearningItem.is_active == True).order_by(LearningItem.id).all()
+    all_topics = db.query(Topic).order_by(Topic.order_index, Topic.id).all()
+    topic_map = {t.id: t.name for t in all_topics}
+
+    item_id_to_col, user_interactions = _collect_user_interaction_matrix(db, items)
+    num_items = len(items)
+    all_uids = list(user_interactions.keys())
+
+    # Tập bài target_user đã hoàn thành (session completed hoặc quiz passed)
+    completed_ids = {
+        s.item_id
+        for s in db.query(LearningSession.item_id)
+        .filter(LearningSession.user_id == target_user_id, LearningSession.status == "completed")
+        .all()
+    }
+    completed_ids.update(
+        {
+            q[0]
+            for q in db.query(Quiz.item_id)
+            .join(QuizResult)
+            .filter(QuizResult.user_id == target_user_id, QuizResult.is_passed == True)
+            .all()
+        }
+    )
+
+    rec_by_item = {
+        r.item_id: r
+        for r in db.query(Recommendation).filter(Recommendation.user_id == target_user_id).all()
+    }
+
+    total_nonzero = sum(len(v) for v in user_interactions.values())
+    target_interacted_cols = user_interactions.get(target_user_id, {})
+    density_pct = (
+        round((total_nonzero / (len(all_uids) * num_items)) * 100.0, 1)
+        if len(all_uids) > 0 and num_items > 0
+        else 0.0
+    )
+
+    neighbors_output = []
+    cf_items_output = []
+    has_cf = False
+    top_neighbor_sim = 0.0
+
+    if target_user_id in user_interactions and len(target_interacted_cols) > 0 and len(all_uids) >= 2 and num_items > 0:
+        R = np.zeros((len(all_uids), num_items), dtype=float)
+        target_row = -1
+        for r_idx, uid in enumerate(all_uids):
+            if uid == target_user_id:
+                target_row = r_idx
+            for col, val in user_interactions[uid].items():
+                R[r_idx, col] = val
+
+        target_vec = R[target_row : target_row + 1]
+        sims = cosine_similarity(target_vec, R)[0]
+
+        raw_neighbors = []
+        for r_idx, sim_val in enumerate(sims):
+            if r_idx == target_row:
+                continue
+            if sim_val > 0.10:
+                raw_neighbors.append((r_idx, all_uids[r_idx], float(sim_val)))
+
+        raw_neighbors.sort(key=lambda x: x[2], reverse=True)
+        top_neighbors = raw_neighbors[:top_k]
+
+        if top_neighbors:
+            has_cf = True
+            top_neighbor_sim = round(top_neighbors[0][2], 4)
+
+            neighbor_uids = [uid for _, uid, _ in top_neighbors]
+            neighbor_users = {
+                u.id: u for u in db.query(User).filter(User.id.in_(neighbor_uids)).all()
+            }
+            neighbor_profiles = {
+                p.user_id: p
+                for p in db.query(LearningProfile).filter(LearningProfile.user_id.in_(neighbor_uids)).all()
+            }
+
+            for rank_idx, (r_idx, n_uid, sim_val) in enumerate(top_neighbors):
+                u_obj = neighbor_users.get(n_uid)
+                p_obj = neighbor_profiles.get(n_uid)
+                n_cols = user_interactions.get(n_uid, {})
+
+                shared_list = []
+                extra_list = []
+                for col, n_val in n_cols.items():
+                    it = items[col]
+                    t_val = target_interacted_cols.get(col, 0.0)
+                    if t_val > 0.0:
+                        shared_list.append(
+                            {
+                                "item_id": it.id,
+                                "title": it.title,
+                                "topic_name": topic_map.get(it.topic_id, "CSDL"),
+                                "target_rating": round(t_val, 2),
+                                "neighbor_rating": round(n_val, 2),
+                            }
+                        )
+                    else:
+                        extra_list.append(
+                            {
+                                "item_id": it.id,
+                                "title": it.title,
+                                "topic_name": topic_map.get(it.topic_id, "CSDL"),
+                                "neighbor_rating": round(n_val, 2),
+                            }
+                        )
+
+                shared_list.sort(key=lambda x: x["target_rating"] + x["neighbor_rating"], reverse=True)
+                extra_list.sort(key=lambda x: x["neighbor_rating"], reverse=True)
+
+                neighbors_output.append(
+                    {
+                        "rank": rank_idx + 1,
+                        "user_id": n_uid,
+                        "full_name": u_obj.full_name if u_obj else f"Học viên #{n_uid}",
+                        "email": u_obj.email if u_obj else "",
+                        "is_active": bool(u_obj.is_active) if u_obj else True,
+                        "preferred_difficulty": p_obj.preferred_difficulty if p_obj else "beginner",
+                        "avg_quiz_score": round(float(p_obj.avg_quiz_score or 0.0), 1) if p_obj else 0.0,
+                        "total_items_completed": int(p_obj.total_items_completed or 0) if p_obj else 0,
+                        "interactions_count": len(n_cols),
+                        "similarity": round(sim_val, 4),
+                        "similarity_percent": round(sim_val * 100.0, 1),
+                        "shared_items_count": len(shared_list),
+                        "shared_items": shared_list[:5],
+                        "extra_items_count": len(extra_list),
+                        "extra_items": extra_list[:4],
+                    }
+                )
+
+            den = sum(abs(sim_val) for _, _, sim_val in top_neighbors)
+            for it in items:
+                col = item_id_to_col[it.id]
+                num = 0.0
+                supporters = []
+                for r_idx, n_uid, sim_val in top_neighbors:
+                    rating = R[r_idx, col]
+                    if rating > 0.0:
+                        num += sim_val * rating
+                        u_obj = neighbor_users.get(n_uid)
+                        supporters.append(
+                            {
+                                "user_id": n_uid,
+                                "full_name": u_obj.full_name if u_obj else f"SV #{n_uid}",
+                                "similarity_percent": round(sim_val * 100.0, 1),
+                                "rating": round(float(rating), 2),
+                            }
+                        )
+
+                if not supporters:
+                    continue
+
+                cf_score = round(num / den, 4) if den > 1e-6 else 0.0
+                rec = rec_by_item.get(it.id)
+                breakdown = (rec.score_breakdown or {}) if rec else {}
+                cf_items_output.append(
+                    {
+                        "item_id": it.id,
+                        "title": it.title,
+                        "topic_id": it.topic_id,
+                        "topic_name": topic_map.get(it.topic_id, "CSDL"),
+                        "content_type": it.content_type,
+                        "difficulty": it.difficulty,
+                        "estimated_minutes": it.estimated_minutes or 15,
+                        "cf_score": cf_score,
+                        "cf_percent": int(round(cf_score * 100)),
+                        "supporters_count": len(supporters),
+                        "supporters": supporters,
+                        "already_completed": it.id in completed_ids,
+                        "in_hybrid_recs": rec is not None,
+                        "hybrid_rank": rec.rank_position if rec else None,
+                        "hybrid_score": round(float(rec.score), 4) if rec else None,
+                        "hybrid_match_percent": breakdown.get("match_percent") if rec else None,
+                        "rec_type": rec.rec_type if rec else None,
+                    }
+                )
+
+            cf_items_output.sort(
+                key=lambda x: (x["cf_score"], x["supporters_count"], not x["already_completed"], -x["item_id"]),
+                reverse=True,
+            )
+            for idx, row in enumerate(cf_items_output):
+                row["rank"] = idx + 1
+
+    new_candidates_count = sum(1 for x in cf_items_output if not x["already_completed"])
+
+    return {
+        "student": {
+            "user_id": target_user.id,
+            "full_name": target_user.full_name,
+            "email": target_user.email,
+            "is_active": bool(target_user.is_active),
+            "preferred_difficulty": target_profile.preferred_difficulty if target_profile else "beginner",
+            "avg_quiz_score": round(float(target_profile.avg_quiz_score or 0.0), 1) if target_profile else 0.0,
+            "total_items_completed": int(target_profile.total_items_completed or 0) if target_profile else 0,
+            "interactions_count": len(target_interacted_cols),
+        },
+        "formula": {
+            "name": "User-Based Collaborative Filtering (Lọc cộng tác theo người dùng)",
+            "similarity_expression": "Sim(u, v) = Cosine(R_u, R_v) = (R_u · R_v) / (||R_u|| × ||R_v||)",
+            "prediction_expression": "S_cf(u, i) = Σ_{v ∈ Top-K} [ Sim(u, v) × R_{v,i} ] / Σ_{v ∈ Top-K} |Sim(u, v)|",
+            "interaction_weights": "Hoàn thành bài = 1.0 | Đang học = max(0.2, 0.5×tỷ_lệ) | Quiz = Điểm/100 | Flashcard = Tỷ_lệ_nhớ",
+            "top_k": top_k,
+            "min_similarity": 0.10,
+            "hybrid_weight_with_cf": HYBRID_W_CF,
+            "hybrid_mode": "hybrid_cbf_cf_pop" if has_cf else "hybrid_cbf_pop",
+            "hybrid_formula_active": (
+                "Hybrid = 0.60 × CBF + 0.25 × CF + 0.15 × Popularity"
+                if has_cf
+                else "Dự phòng (0 láng giềng): Hybrid = 0.80 × CBF + 0.20 × Popularity"
+            ),
+        },
+        "matrix_stats": {
+            "total_users_in_matrix": len(all_uids),
+            "total_items": num_items,
+            "total_nonzero_entries": total_nonzero,
+            "matrix_density_percent": density_pct,
+            "target_interactions_count": len(target_interacted_cols),
+            "similar_users_count": len(neighbors_output),
+            "top_neighbor_sim": top_neighbor_sim,
+            "top_neighbor_sim_percent": round(top_neighbor_sim * 100.0, 1),
+            "has_cf": has_cf,
+            "total_cf_items": len(cf_items_output),
+            "new_candidates_count": new_candidates_count,
+        },
+        "neighbors": neighbors_output,
+        "recommended_items": cf_items_output,
+    }
+
+
+def inspect_content_based_for_admin(db: Session, target_user_id: int):
+    """
+    Admin Inspection (Chỉ đọc): Trình diễn chi tiết Lọc dựa trên Nội dung đa đặc trưng (CBF)
+    gồm Vector Hồ sơ người học (9 chủ đề, Độ khó, Từ khóa TF-IDF) và điểm 3 thành phần cho toàn bộ 60 học liệu.
+    """
+    target_user = db.query(User).filter(User.id == target_user_id).first()
+    if not target_user:
+        raise ValueError(f"Không tìm thấy người dùng ID={target_user_id}")
+
+    profile = db.query(LearningProfile).filter(LearningProfile.user_id == target_user_id).first()
+    item_topic_matrix, item_diff_matrix, item_tfidf_matrix, items, topic_ids, vocab = compute_item_features(db)
+    all_topics = db.query(Topic).order_by(Topic.order_index, Topic.id).all()
+    topic_map = {t.id: t.name for t in all_topics}
+    mastery_list = get_topic_mastery_breakdown(db, target_user_id, profile)
+    mastery_map = {m["topic_id"]: m for m in mastery_list}
+
+    rec_by_item = {
+        r.item_id: r
+        for r in db.query(Recommendation).filter(Recommendation.user_id == target_user_id).all()
+    }
+
+    is_cold_start = (
+        not profile
+        or not profile.profile_vector
+        or float(np.sum(np.abs(np.array(profile.profile_vector)))) < 0.01
+    )
+
+    # Nếu chưa có profile_vector, dùng vector mặc định [0.5]*len(topic_ids) chỉ để tính minh họa
+    if profile and profile.profile_vector:
+        (
+            u_topic,
+            u_diff,
+            u_tfidf,
+            completed_item_ids,
+            completed_theory_counts,
+            completed_basic_counts,
+        ) = build_user_vectors(db, target_user_id, profile, topic_ids, items, item_tfidf_matrix, vocab)
+    else:
+        dummy_profile = profile or LearningProfile(
+            user_id=target_user_id,
+            preferred_difficulty="beginner",
+            profile_vector=[0.5] * len(topic_ids),
+            topic_scores={},
+        )
+        (
+            u_topic,
+            u_diff,
+            u_tfidf,
+            completed_item_ids,
+            completed_theory_counts,
+            completed_basic_counts,
+        ) = build_user_vectors(db, target_user_id, dummy_profile, topic_ids, items, item_tfidf_matrix, vocab)
+
+    sim_topic = cosine_similarity(u_topic, item_topic_matrix)[0] if items else np.array([])
+    sim_diff = cosine_similarity(u_diff, item_diff_matrix)[0] if items else np.array([])
+    sim_tfidf = (
+        cosine_similarity(u_tfidf, item_tfidf_matrix)[0]
+        if items and np.sum(np.abs(u_tfidf)) > 1e-6
+        else np.zeros(len(items))
+    )
+
+    # Chủ đề yếu theo bài Quiz gần nhất
+    weak_topic_ids = set()
+    failed_quiz_item_ids = set()
+    all_user_quizzes = (
+        db.query(QuizResult)
+        .filter(QuizResult.user_id == target_user_id)
+        .order_by(QuizResult.taken_at.asc(), QuizResult.id.asc())
+        .all()
+    )
+    latest_quiz_per_topic = {}
+    for qr in all_user_quizzes:
+        if qr.quiz and qr.quiz.item:
+            latest_quiz_per_topic[qr.quiz.item.topic_id] = qr
+    for tid, latest_qr in latest_quiz_per_topic.items():
+        if not latest_qr.is_passed or latest_qr.score < 60:
+            weak_topic_ids.add(tid)
+            failed_quiz_item_ids.add(latest_qr.quiz.item_id)
+
+    # Top từ khóa TF-IDF đại diện người học
+    u_tfidf_flat = u_tfidf[0] if len(u_tfidf) > 0 else np.array([])
+    user_kw_weights = {}
+    if len(u_tfidf_flat) > 0 and len(vocab) == len(u_tfidf_flat):
+        nz_idx = np.where(u_tfidf_flat > 0.001)[0]
+        for i in nz_idx:
+            user_kw_weights[str(vocab[i]).lower()] = round(float(u_tfidf_flat[i]), 4)
+
+    top_user_keywords = [
+        {"keyword": kw, "weight": w}
+        for kw, w in sorted(user_kw_weights.items(), key=lambda x: x[1], reverse=True)[:14]
+    ]
+
+    # Hồ sơ 9 chủ đề
+    tid_to_pos = {tid: idx for idx, tid in enumerate(topic_ids)}
+    u_topic_flat = u_topic[0] if len(u_topic) > 0 else np.zeros(len(topic_ids))
+    topic_profile = []
+    for t in all_topics:
+        pos = tid_to_pos.get(t.id)
+        need_val = round(float(u_topic_flat[pos]), 2) if pos is not None and pos < len(u_topic_flat) else 0.5
+        m_info = mastery_map.get(t.id, {})
+        topic_profile.append(
+            {
+                "topic_id": t.id,
+                "topic_name": t.name,
+                "need_score": need_val,
+                "need_percent": int(round(need_val * 100)),
+                "mastery_percent": int(round(float(m_info.get("mastery_percent", 0)))),
+                "status": m_info.get("status", "not_started"),
+                "quiz_score": m_info.get("quiz_score"),
+                "prerequisites_met": bool(m_info.get("prerequisites_met", True)),
+                "missing_prerequisites": m_info.get("missing_prerequisites", []),
+                "is_weak_quiz": t.id in weak_topic_ids,
+            }
+        )
+
+    pref_diff = (profile.preferred_difficulty if profile and profile.preferred_difficulty else "beginner")
+    u_diff_flat = u_diff[0] if len(u_diff) > 0 else DIFF_PRIORS["beginner"]
+    diff_prior = {
+        "beginner": round(float(u_diff_flat[0]), 2),
+        "intermediate": round(float(u_diff_flat[1]), 2),
+        "advanced": round(float(u_diff_flat[2]), 2),
+    }
+
+    rows = []
+    for idx, item in enumerate(items):
+        st = float(sim_topic[idx])
+        sk = float(sim_tfidf[idx])
+        sd = float(sim_diff[idx])
+        s_cbf = WEIGHT_TOPIC * st + WEIGHT_TFIDF * sk + WEIGHT_DIFF * sd
+
+        is_weak = item.topic_id in weak_topic_ids
+        is_completed = item.id in completed_item_ids
+        t_info = mastery_map.get(item.topic_id)
+        prereq_met = t_info["prerequisites_met"] if t_info else True
+        topic_mastery_pct = t_info["mastery_percent"] if t_info else 0
+
+        # Phân loại đúng theo luật sư phạm của generate_recommendations
+        filter_status = "eligible"
+        filter_note = "Đủ điều kiện đưa vào xếp hạng Hybrid"
+        if is_completed:
+            if not is_weak:
+                filter_status = "filtered_completed"
+                filter_note = "Đã hoàn thành (ẩn khỏi đề xuất mới)"
+            elif item.content_type == "quiz" and item.id not in failed_quiz_item_ids:
+                filter_status = "filtered_completed"
+                filter_note = "Đã vượt qua bài kiểm tra"
+            elif item.content_type == "document" and item.difficulty == "advanced":
+                filter_status = "filtered_completed"
+                filter_note = "Đã hoàn thành bài nâng cao"
+            else:
+                filter_status = "review_weak"
+                filter_note = "Chủ đề yếu (<60đ) — Ưu tiên ôn tập (+0.40)"
+        elif not prereq_met and (item.difficulty == "advanced" or (item.content_type == "quiz" and not is_weak)):
+            filter_status = "filtered_prereq"
+            filter_note = "Bị khóa do chưa đạt kiến thức tiên quyết"
+        elif (
+            item.difficulty == "advanced"
+            and completed_basic_counts.get(item.topic_id, 0) == 0
+            and topic_mastery_pct < 70
+            and pref_diff != "advanced"
+        ):
+            filter_status = "filtered_pedagogy"
+            filter_note = "Cần học nền tảng/cơ bản trước bài nâng cao"
+        elif item.content_type == "quiz" and not is_weak and completed_theory_counts.get(item.topic_id, 0) == 0:
+            filter_status = "filtered_pedagogy"
+            filter_note = "Cần học lý thuyết trước khi làm Quiz"
+        elif is_weak:
+            filter_status = "review_weak"
+            filter_note = "Chủ đề yếu (<60đ) — Ưu tiên củng cố (+0.40)"
+
+        # Tìm từ khóa trùng khớp giữa bài học và vector TF-IDF người học
+        item_kws = item.keywords if isinstance(item.keywords, list) else []
+        matched_keywords = []
+        for kw in item_kws:
+            tokens = str(kw).lower().split()
+            if any(tok in user_kw_weights for tok in tokens):
+                matched_keywords.append(str(kw))
+
+        rec = rec_by_item.get(item.id)
+        breakdown = (rec.score_breakdown or {}) if rec else {}
+
+        rows.append(
+            {
+                "item_id": item.id,
+                "title": item.title,
+                "topic_id": item.topic_id,
+                "topic_name": topic_map.get(item.topic_id, "CSDL"),
+                "content_type": item.content_type,
+                "difficulty": item.difficulty,
+                "estimated_minutes": item.estimated_minutes or 15,
+                "topic_sim": round(st, 4),
+                "tfidf_sim": round(sk, 4),
+                "diff_sim": round(sd, 4),
+                "cbf_score": round(s_cbf, 4),
+                "cbf_percent": int(round(s_cbf * 100)),
+                "keywords": item_kws[:6],
+                "matched_keywords": matched_keywords[:5],
+                "is_completed": is_completed,
+                "is_weak_topic": is_weak,
+                "prerequisites_met": prereq_met,
+                "filter_status": filter_status,
+                "filter_note": filter_note,
+                "in_hybrid_recs": rec is not None,
+                "hybrid_rank": rec.rank_position if rec else None,
+                "hybrid_score": round(float(rec.score), 4) if rec else None,
+                "hybrid_match_percent": breakdown.get("match_percent") if rec else None,
+                "rec_type": rec.rec_type if rec else None,
+                "reason": rec.reason if rec else None,
+            }
+        )
+
+    rows.sort(
+        key=lambda x: (x["cbf_score"], x["topic_sim"], x["tfidf_sim"], -x["item_id"]),
+        reverse=True,
+    )
+    for idx, r in enumerate(rows):
+        r["rank"] = idx + 1
+
+    eligible_count = sum(1 for r in rows if r["filter_status"] in ("eligible", "review_weak"))
+    weak_review_count = sum(1 for r in rows if r["filter_status"] == "review_weak")
+    prereq_locked_count = sum(1 for r in rows if r["filter_status"] == "filtered_prereq")
+    avg_cbf = round(sum(r["cbf_score"] for r in rows) / len(rows), 4) if rows else 0.0
+
+    return {
+        "student": {
+            "user_id": target_user.id,
+            "full_name": target_user.full_name,
+            "email": target_user.email,
+            "is_active": bool(target_user.is_active),
+            "preferred_difficulty": pref_diff,
+            "avg_quiz_score": round(float(profile.avg_quiz_score or 0.0), 1) if profile else 0.0,
+            "total_items_completed": int(profile.total_items_completed or 0) if profile else 0,
+            "is_onboarded": bool(profile.is_onboarded) if profile else False,
+            "is_cold_start": is_cold_start,
+        },
+        "formula": {
+            "name": "Content-Based Filtering (Lọc dựa trên nội dung đa đặc trưng)",
+            "expression": "S_cbf(u, i) = 0.50 × Cos(u_topic, i_topic) + 0.30 × Cos(u_tfidf, i_tfidf) + 0.20 × Cos(u_diff, i_diff)",
+            "weights": {
+                "topic": WEIGHT_TOPIC,
+                "tfidf": WEIGHT_TFIDF,
+                "difficulty": WEIGHT_DIFF,
+            },
+            "hybrid_weight_with_cf": HYBRID_W_CBF,
+            "hybrid_weight_no_cf": 0.80,
+            "weak_topic_boost": 0.40,
+            "prereq_penalty": 0.35,
+        },
+        "user_vectors": {
+            "topic_profile": topic_profile,
+            "diff_prior": diff_prior,
+            "top_user_keywords": top_user_keywords,
+            "studied_items_count": len(completed_item_ids),
+            "weak_topic_names": [topic_map.get(tid, f"Chủ đề {tid}") for tid in sorted(weak_topic_ids)],
+        },
+        "summary": {
+            "total_items": len(rows),
+            "eligible_count": eligible_count,
+            "weak_review_count": weak_review_count,
+            "completed_count": len(completed_item_ids),
+            "prereq_locked_count": prereq_locked_count,
+            "avg_cbf_percent": int(round(avg_cbf * 100)),
+            "top_cbf_percent": rows[0]["cbf_percent"] if rows else 0,
+        },
+        "topics": [{"id": t.id, "name": t.name} for t in all_topics],
+        "items": rows,
     }

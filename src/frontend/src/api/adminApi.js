@@ -16,7 +16,8 @@ export const adminApi = {
   // Survey Questions
   getSurveyQuestions: (surveyId) => axiosClient.get(`/admin/surveys/${surveyId}/questions`),
   createSurveyQuestion: (surveyId, data) => axiosClient.post(`/admin/surveys/${surveyId}/questions`, data),
-  deleteSurveyQuestion: (questionId) => axiosClient.delete(`/admin/questions/${questionId}`),
+  updateSurveyQuestion: (questionId, data) => axiosClient.put(`/admin/surveys/questions/${questionId}`, data),
+  deleteSurveyQuestion: (questionId) => axiosClient.delete(`/admin/surveys/questions/${questionId}`),
 
   getDashboardStats: () => axiosClient.get('/admin/dashboard'),
   getFullStatistics: (params) => axiosClient.get('/admin/statistics/full', { params }),
@@ -76,4 +77,8 @@ export const adminApi = {
   // Recommendations
   getRecommendationsOverview: () => axiosClient.get('/admin/recommendations/overview'),
   recalculateRecommendations: () => axiosClient.post('/admin/recommendations/recalculate'),
+  getRecommendationStudents: () => axiosClient.get('/admin/recommendations/students'),
+  getPopularityFilter: (params) => axiosClient.get('/admin/recommendations/popularity', { params }),
+  getCollaborativeFilter: (params) => axiosClient.get('/admin/recommendations/collaborative', { params }),
+  getContentBasedFilter: (params) => axiosClient.get('/admin/recommendations/content-based', { params }),
 };
